@@ -24,7 +24,7 @@ import {
   STATI, coloreTono, IMMAGINE, MAX_IMMAGINI, ATTESA_S, leggiElenco, leggiPagina, albero, sezioneScelta,
   elementoCarta, paragrafi, cella, piano, operazioni, offerte, statoDopo, argomentiClic, leggiRisposta, rigaEsito,
   parseDiff, statoFile, titoloSenzaNumero, senzaTab, portaLavish, urlLavish, conUrl, trova, testoErrore,
-  parole, paletteRevisione, tinta, conAlfa, mescola, tonoCarta, tabellaSenzaTesta, larghezzaCarta, colonneTabella, paroleLarga, ETICHETTA,
+  parole, paletteRevisione, tinta, conAlfa, mescola, tonoCarta, avvisoTesta, tabellaSenzaTesta, larghezzaCarta, colonneTabella, paroleLarga, ETICHETTA,
 } from "./dati.js";
 
 const STACK = "panel-body", PANEL = "panel", BLOCCO = "revisioni", WEB = "revisioni-web";
@@ -459,13 +459,23 @@ export default class Revisioni extends View {
         .children(ops.menu.map((o) => this.bottone(`op-menu-${o.operation}`, piano(o.label), (_e, cx) => this.chiedi(o, cx), t,
           { aiuto: o.hint ? piano(o.hint) : null, pericolo: Boolean(o.danger), spento: spente })))))
       .child(fatti)
-      .when(Boolean(h.notice), (e) => e.child(this.md("avviso", h.notice, t, { colore: t.muted, size: 11.5 })))
+      .when(Boolean(avvisoTesta(h)), (e) => e.child(this.avviso(avvisoTesta(h), t)))
       .when((p.pills ?? []).length > 0, (e) => e.child(h_flex().flex_wrap().gap(5).children(p.pills.map((x, i) => this.chip(`pill-${i}`, x.text, x.tone, t)))))
       .when(Boolean(this.inCorso), (e) => e.child(h_flex().gap(6).items_center().text_size(12).text_color(t.muted)
         .child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90))
         .child(`${piano(this.inCorso.label)}: in corso su GitHub…`)))
       .when(Boolean(this.esito) && !this.nota, (e) => e.child(this.rigaEsitoVista(t)))
       .when(this.conferma?.dove === "testata", (e) => e.child(this.tendina(t)));
+  }
+
+  // The header notice. An alert (notice_level "allerta") has the yellow tone of a card that waits: dot,
+  // border and a light tint; any other notice is the quiet grey text it always was.
+  avviso(a, t) {
+    if (!a.tono) return this.md("avviso", a.testo, t, { colore: t.muted, size: 11.5 });
+    const c = this.tono(a.tono, t);
+    return h_flex().id("avviso-allerta").gap(7).items_start().p(8).rounded(6).bg(mescola(t.raised, c, 0.09)).border(1).border_color(conAlfa(c, 0.8))
+      .child(div().mt(4).size(7).rounded(4).flex_none().bg(c))
+      .child(div().flex_1().min_w(0).child(this.md("avviso", a.testo, t, { size: 11.5 })));
   }
 
   valoreFatto(f, i, t) {

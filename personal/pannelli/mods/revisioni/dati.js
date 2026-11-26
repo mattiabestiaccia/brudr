@@ -279,6 +279,16 @@ export function tonoCarta(carta) {
 /** The rows of a card table that has no headers (label and value, as «Il fatto che la rende sicura»), else null. */
 export const tabellaSenzaTesta = (tab) => (Array.isArray(tab?.rows) && !Array.isArray(tab?.headers) ? tab.rows : null);
 
+/**
+ * The notice of the header: { testo, tono }, or null without one. The executor marks an alert
+ * (page not rendered, executor off or to restart, unreadable CI) with notice_level "allerta":
+ * its tone is yellow, as a card that waits; without a level the notice keeps its quiet look.
+ */
+export function avvisoTesta(testa) {
+  const testo = String(testa?.notice ?? "");
+  return testo ? { testo, tono: testa?.notice_level === "allerta" ? "giallo" : null } : null;
+}
+
 /** The palette for brudr's theme: dark when the theme's text is light. */
 export function paletteRevisione(t) {
   const l = luminanza(t?.foreground);

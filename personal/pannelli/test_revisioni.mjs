@@ -107,6 +107,15 @@ test("semantic colors: the page's tones, in dark and light, and the card's state
   assert.deepEqual(D.tonoCarta({ status: "waiting" }), { tono: "giallo", forte: true });
 });
 
+test("the header notice: yellow for an alert, the quiet one without a level", () => {
+  assert.deepEqual(D.avvisoTesta({ notice: "x", notice_level: "allerta" }), { testo: "x", tono: "giallo" });
+  assert.deepEqual(D.avvisoTesta({ notice: "x" }), { testo: "x", tono: null });
+  assert.deepEqual(D.avvisoTesta({ notice: "x", notice_level: "info" }), { testo: "x", tono: null }, "only «allerta» is an alert");
+  assert.equal(D.avvisoTesta({ notice_level: "allerta" }), null, "a level with no text shows nothing");
+  assert.equal(D.avvisoTesta(null), null);
+  for (const t of [{ foreground: "#e6e6e6" }, { foreground: "#1d1d1f" }]) assert.ok(D.tinta("giallo", t), "the yellow exists in dark and light");
+});
+
 test("a table with no headers is label and text, not an empty card", () => {
   assert.deepEqual(D.tabellaSenzaTesta({ rows: [["Il fatto", "testo"]] }), [["Il fatto", "testo"]]);
   assert.equal(D.tabellaSenzaTesta({ headers: ["A"], rows: [["x"]] }), null);
@@ -318,6 +327,26 @@ test("pagina.json rewritten by the executor: read again, operations back", async
   assert.equal(b.v.usata, null);
   assert.equal(b.v.statoEsito, null);
   assert.equal(b.v.statoMostrato(), "unita");
+});
+
+test("the header notice is a yellow box for an alert, plain text otherwise", async () => {
+  const con = async (livello) => {
+    const p = JSON.parse(PAGINA);
+    if (livello) p.header.notice_level = livello;
+    const file = new Map([[`${CART}/pagina.json`, JSON.stringify(p)]]);
+    const b = await Banco.crea({ file, exec: (cmd) => (cmd === "/casa/bin/pr-revisione-ai" ? ok(ELENCO) : { code: 0, stdout: "", stderr: "" }) });
+    await b.avvia();
+    await b.clic(`rev-${NOME}`);
+    return b;
+  };
+  const allerta = await con("allerta");
+  assert.ok(allerta.testi().some((y) => y.includes("risponde:")), "the text is there");
+  assert.ok(allerta.elemento("avviso-allerta"), "the alert is the yellow box");
+  assert.deepEqual(allerta.errori, []);
+  const quieto = await con(null);
+  assert.ok(quieto.testi().some((y) => y.includes("risponde:")));
+  assert.ok(!quieto.elemento("avviso-allerta"), "no level: no box");
+  assert.deepEqual(quieto.errori, []);
 });
 
 test("a card whose table has no headers shows its rows; a wide card scrolls sideways", async () => {
