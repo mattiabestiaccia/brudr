@@ -10,7 +10,11 @@
 // the mod waits (sleep).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SCHEDE, LATO, PIOGGIA, schedaDi, apriScheda } from "./mods/pannelli/schede.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { SCHEDE, LATO, PIOGGIA, PIOGGIA_LINUX, pioggiaDi, schedaDi, apriScheda } from "./mods/pannelli/schede.js";
 
 const LARGHEZZA = 1000;
 
@@ -166,4 +170,74 @@ test("a remote space gets Herdr's plain tab", async () => {
   const h = { ...b.host(), remoto: true };
   assert.equal(await apriScheda(SCHEDE[1], h), null);
   assert.deepEqual(b.chiamate, [["tab.new", { space: "sp1" }]]);
+
+  const bl = new Brudr();
+  const hl = { ...bl.host(), piattaforma: "linux", remoto: true };
+  assert.equal(await apriScheda(SCHEDE[0], hl), null);
+  assert.deepEqual(bl.chiamate, [["tab.new", { space: "sp1" }]]);
+});
+
+for (const s of SCHEDE) {
+  test(`linux ${s.id}: PIOGGIA_LINUX, ${s.nome}, equal sides and center focus`, async () => {
+    const b = new Brudr();
+    const h = { ...b.host(), piattaforma: "linux" };
+    const [sx, centro, dx] = await apriScheda(s, h);
+    await h.sleep();
+    const tab = b.tabs.at(-1);
+    assert.deepEqual(tab.row.map((p) => p.pane), [sx, centro, dx]);
+    assert.deepEqual(tab.row[0].argv, PIOGGIA_LINUX);
+    assert.deepEqual(tab.row[1].argv, s.argv);
+    assert.deepEqual(tab.row[2].argv, PIOGGIA_LINUX);
+    const quote = b.px(tab.row).map((x) => x / LARGHEZZA);
+    assert.ok(Math.abs(quote[0] - LATO) < 1e-9, `left ${quote[0]}`);
+    assert.ok(Math.abs(quote[1] - (1 - 2 * LATO)) < 1e-9, `middle ${quote[1]}`);
+    assert.ok(Math.abs(quote[2] - LATO) < 1e-9, `right ${quote[2]}`);
+    assert.equal(b.fuoco, centro);
+  });
+}
+
+test("pioggiaDi selects Linux shell command vs macOS fish", () => {
+  assert.deepEqual(pioggiaDi("linux"), PIOGGIA_LINUX);
+  assert.deepEqual(pioggiaDi("macos"), PIOGGIA);
+  assert.deepEqual(pioggiaDi(), PIOGGIA);
+});
+
+test("PIOGGIA_LINUX runs drift when present and always execs login SHELL", { skip: process.platform === "win32" }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schede-linux-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, "log.txt");
+  const binConDrift = path.join(dir, "con-drift");
+  const binSenzaDrift = path.join(dir, "senza-drift");
+  fs.mkdirSync(binConDrift);
+  fs.mkdirSync(binSenzaDrift);
+
+  const shellFinta = path.join(dir, "mia-shell");
+  fs.writeFileSync(shellFinta, `#!/bin/sh\nprintf 'shell:%s\\n' "$*" >> "${log}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(binConDrift, "drift"), `#!/bin/sh\nprintf 'drift:%s\\n' "$*" >> "${log}"\n`, { mode: 0o755 });
+
+  // Case 1: drift installed -> runs drift --scene rain --duration 0, then login shell (-l)
+  const r1 = spawnSync(PIOGGIA_LINUX[0], PIOGGIA_LINUX.slice(1), {
+    env: { HOME: dir, PATH: `${binConDrift}:/usr/bin:/bin`, SHELL: shellFinta },
+    encoding: "utf8",
+  });
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(fs.readFileSync(log, "utf8"), "drift:--scene rain --duration 0\nshell:-l\n");
+
+  // Case 2: drift absent -> exits 0 with no failure, directly execs login shell (-l)
+  fs.writeFileSync(log, "");
+  const r2 = spawnSync(PIOGGIA_LINUX[0], PIOGGIA_LINUX.slice(1), {
+    env: { HOME: dir, PATH: binSenzaDrift, SHELL: shellFinta },
+    encoding: "utf8",
+  });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(fs.readFileSync(log, "utf8"), "shell:-l\n");
+
+  // Case 3: SHELL empty -> falls back to /bin/sh -l cleanly
+  const r3 = spawnSync(PIOGGIA_LINUX[0], PIOGGIA_LINUX.slice(1), {
+    input: "printf 'fallback-ok'\nexit 0\n",
+    env: { HOME: dir, PATH: binSenzaDrift, SHELL: "" },
+    encoding: "utf8",
+  });
+  assert.equal(r3.status, 0, r3.stderr);
+  assert.equal(r3.stdout, "fallback-ok");
 });

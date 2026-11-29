@@ -97,7 +97,15 @@ export default class Pannelli extends View {
         const s = schedaDi(comando);
         if (!s) continue;
         const attivo = spaces().find((x) => x.active);
-        const h = { run, panes, focused, space: attivo?.id, remoto: Boolean(attivo?.machine), sleep: (ms) => cx.sleep(ms) };
+        const h = {
+          run,
+          panes,
+          focused,
+          space: attivo?.id,
+          remoto: Boolean(attivo?.machine),
+          piattaforma: window()?.platform,
+          sleep: (ms) => cx.sleep(ms),
+        };
         try { await apriScheda(s, h); }
         catch (e) { notify({ title: "pannelli", body: `Nuova scheda ${s.nome}: ${e?.message ?? e}`, level: "error" }); }
       }

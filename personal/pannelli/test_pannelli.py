@@ -479,8 +479,8 @@ class ModPannelli(unittest.TestCase):
         mod = node('import { ORDINE, blocco } from %s; console.log(JSON.stringify(ORDINE.map(blocco)));'
                    % json.dumps(pathlib_url(BLOCCHI)))
         # -B: no __pycache__ beside crea-layout in the checkout.
-        r = subprocess.run([sys.executable, "-B", "-c", "import importlib.machinery as m; c = m.SourceFileLoader('c', %r).load_module();"
-                            "import json; print(json.dumps(c.stack()['children']))" % CREA], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-B", "-c", "import runpy, json; c = runpy.run_path(%r);"
+                            "print(json.dumps(c['stack']()['children']))" % CREA], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(mod, json.loads(r.stdout))
 

@@ -23,8 +23,21 @@
 export const LATO = 0.125;
 
 const FISH = "/opt/homebrew/bin/fish";
-/** The side panes: the rain, then fish stays (as src/window.rs unix_agent_argv does for agents). */
+/** Side panes on macOS: the rain, then fish stays (as src/window.rs unix_agent_argv does for agents). */
 export const PIOGGIA = [FISH, "-lic", "command $argv[2..]; exec $argv[1] -li", FISH, "drift", "--scene", "rain", "--duration", "0"];
+
+const PANE_SHELL = "/bin/sh";
+/** Side panes on Linux: run the rain when installed, then open the user's login shell. */
+export const PIOGGIA_LINUX = [
+  PANE_SHELL,
+  "-c",
+  'if command -v drift >/dev/null 2>&1; then drift --scene rain --duration 0; fi; exec "${SHELL:-/bin/sh}" -l',
+];
+
+/** Side-pane argv for the host platform (`window().platform`). */
+export function pioggiaDi(piattaforma = "macos") {
+  return piattaforma === "linux" ? PIOGGIA_LINUX : PIOGGIA;
+}
 
 /** What a new tab can hold in the middle. `programma`: the key of Herdr's program table, for the icon. */
 export const SCHEDE = [
@@ -87,9 +100,10 @@ export async function apriScheda(s, h) {
   h.run("tab.new", tab);
   const centro = await nuovo("tab.new");
 
-  h.run("pane.split", { direction: "right", pane: centro.pane, argv: PIOGGIA });
+  const pioggia = pioggiaDi(h.piattaforma);
+  h.run("pane.split", { direction: "right", pane: centro.pane, argv: pioggia });
   const destra = await nuovo("right pane", centro.tab);
-  h.run("pane.split", { direction: "right", pane: centro.pane, argv: PIOGGIA });
+  h.run("pane.split", { direction: "right", pane: centro.pane, argv: pioggia });
   const sinistra = await nuovo("left pane", centro.tab);
   h.run("pane.swap", { pane: centro.pane, target: sinistra.pane });
 
