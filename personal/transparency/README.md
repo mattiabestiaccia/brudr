@@ -133,7 +133,7 @@ Sul nodo radice del layout:
 - `background_mode`: `opaque`, `transparent`, `blurred`; assente significa opaco.
 - `workspace_opacity`: numero finito 0..1; assente significa 1.
 - In modalità opaca l'opacità effettiva del workspace è 1.
-- Solo macOS attiva la composizione nativa; sulle altre piattaforme resta opaca.
+- macOS e Linux (Wayland/X11) attivano la composizione nativa della superficie; su Windows resta opaca. Per l'installazione XDG e il blur in Hyprland/Omarchy vedi `personal/omarchy/README.md`.
 
 Il layout personale copia `main`, rimuovendo il canvas coprente e i fondi dei
 frame dei terminali. Sidebar, tab, stato e pannello laterale restano coprenti.

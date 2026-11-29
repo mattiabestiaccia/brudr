@@ -97,6 +97,7 @@ Con un passo di installazione locale (la home di Herdr e `~/bin` sono chiuse agl
 | `~/.config/herdr-app/data/pannelli/tasti/` | le liste a mano (`tasti/*.json`) e `herdr-predefiniti.json` (copia di `defaults/keys.macos.json`) |
 
 Si sceglie con il cambio layout: `cmd-shift-l` sul Mac, `ctrl-shift-l` su Linux.
+Su Linux / Omarchy (percorsi XDG, `~/.local/bin`, regola Hyprland, finestra Browser affiancata, `grim`/`slurp` e `installa-pannelli`), vedi `personal/omarchy/README.md`.
 
 ## Limiti noti
 
