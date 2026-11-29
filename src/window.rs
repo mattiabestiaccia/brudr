@@ -857,9 +857,9 @@ impl AppWindow {
             mods::note_fonts(cx);
         }
         let s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
-        // Personal macOS prototype: use the backend's native composition,
-        // without changing the renderer or fading the window's contents.
-        #[cfg(target_os = "macos")]
+        // Personal desktop composition (macOS and Linux Wayland/X11): use the
+        // backend's native surface alpha without fading text or solid chrome.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         window.set_background_appearance(match s.background_mode {
             crate::layout::BackgroundMode::Opaque => WindowBackgroundAppearance::Opaque,
             crate::layout::BackgroundMode::Transparent => WindowBackgroundAppearance::Transparent,

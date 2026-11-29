@@ -1,13 +1,170 @@
-#!/bin/bash
-# Builds this branch and installs it as ~/Applications/brudr.app,
-# beside the official Herdr. Same home (~/.config/herdr-app) and core: use
-# one app at a time. The previous install stays as "brudr.prev.app"
-# for a one-command rollback:  install-personal --rollback
+#!/usr/bin/env bash
+# Builds this branch and installs it as a personal brudr app beside official Herdr:
+# - macOS: ~/Applications/brudr.app (rollback copy: ~/Applications/brudr.prev.app)
+# - Linux: ~/.local/share/brudr + ~/.local/bin/brudr + brudr.desktop, with explicit
+#   XDG config home ~/.config/brudr and HERDR_APP_ID=brudr (rollback: brudr.prev)
 # Usage: install-personal [--from <binary> | --rollback | --stage-dir <directory> --from <binary>]
 set -euo pipefail
 
-[[ $(uname -s) == Darwin ]] || { echo 'This installer requires macOS.' >&2; exit 1; }
+os_name="$(uname -s)"
+[[ $os_name == Darwin || $os_name == Linux ]] || {
+    echo 'This installer requires macOS or Linux.' >&2
+    exit 1
+}
 cd "$(dirname "$0")/../.."
+
+semver_ge() {
+    python3 - "$1" "$2" <<'PY'
+import re, sys
+def parse(s):
+    nums = [int(x) for x in re.findall(r"\d+", s)[:3]]
+    return tuple(nums + [0] * (3 - len(nums)))
+sys.exit(0 if parse(sys.argv[1]) >= parse(sys.argv[2]) else 1)
+PY
+}
+
+verify_linux_core() {
+    local need hc_bin have
+    need="$(tr -d '[:space:]' < distribution/core-version)"
+    hc_bin="${HC_BIN:-$(PATH="$HOME/.local/bin:$PATH" command -v hc || true)}"
+    [[ -n $hc_bin && -x $hc_bin ]] || {
+        echo "Missing hc (need herdr-core >= $need on PATH or in ~/.local/bin/hc)." >&2
+        exit 1
+    }
+    have="$("$hc_bin" --version 2>/dev/null | head -n 1 || true)"
+    [[ -n $have ]] && semver_ge "$have" "$need" || {
+        echo "Incompatible hc at $hc_bin (${have:-unknown}; need >= $need)." >&2
+        exit 1
+    }
+    echo "Verified $have at $hc_bin (>= $need); keeping existing core untouched."
+}
+
+refresh_linux_desktop() {
+    local data_home="$1" bin_dir="$2" app_dir="$3"
+    mkdir -p "$bin_dir" "$data_home/applications" "$data_home/icons/hicolor/scalable/apps"
+    cp "$app_dir/brudr" "$bin_dir/brudr"
+    chmod +x "$bin_dir/brudr"
+    cp "$app_dir/brudr.svg" "$data_home/icons/hicolor/scalable/apps/brudr.svg"
+    cat > "$data_home/applications/brudr.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=brudr
+Comment=Terminals and coding agents that keep running (personal build)
+Exec=$bin_dir/brudr
+Icon=brudr
+Terminal=false
+Categories=Development;
+StartupWMClass=brudr
+DESKTOP
+    update-desktop-database "$data_home/applications" 2>/dev/null || true
+    [[ -f $data_home/icons/hicolor/icon-theme.cache ]] &&
+        gtk-update-icon-cache -f -t "$data_home/icons/hicolor" >/dev/null 2>&1 || true
+    command -v dbus-send >/dev/null 2>&1 &&
+        dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
+}
+
+if [[ $os_name == Linux ]]; then
+    data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+    bin_dir="${BRUDR_BIN_DIR:-$HOME/.local/bin}"
+    app="$data_home/brudr"
+    prev="$data_home/brudr.prev"
+
+    if [[ ${1:-} == --rollback ]]; then
+        [[ -d $prev && -x $prev/herdr-app ]] || { echo "No previous install at $prev" >&2; exit 1; }
+        rm -rf "$app.rollback"
+        if [[ -d $app ]]; then
+            mv "$app" "$app.rollback"
+            mv "$prev" "$app"
+            mv "$app.rollback" "$prev"
+        else
+            mv "$prev" "$app"
+        fi
+        refresh_linux_desktop "$data_home" "$bin_dir" "$app"
+        echo "Rolled back. Quit and reopen brudr."
+        exit 0
+    fi
+
+    stage_dir=
+    if [[ ${1:-} == --stage-dir ]]; then
+        [[ $# == 4 && $3 == --from && $2 == /* && -d $2 && ! -L $2 && ! -e $2/brudr && ! -L $2/brudr ]] || {
+            echo 'Use --stage-dir <existing absolute directory> --from <binary>; brudr must not already exist there.' >&2
+            exit 1
+        }
+        stage_dir=$2
+        shift 2
+    fi
+
+    verify_linux_core
+
+    if [[ ${1:-} == --from ]]; then
+        binary="${2:?--from needs a herdr-app binary}"
+        [[ -x $binary ]] || { echo "Not an executable: $binary" >&2; exit 1; }
+    else
+        if [[ -z ${RUSTUP_TOOLCHAIN:-} ]] && command -v rustup >/dev/null 2>&1 &&
+            rustup toolchain list 2>/dev/null | grep -q '^1\.95\.0'; then
+            export RUSTUP_TOOLCHAIN=1.95.0
+        fi
+        zig_wrap=()
+        if [[ -z ${ZIG:-} ]] && (! command -v zig >/dev/null 2>&1 || [[ $(zig version 2>/dev/null || true) != 0.16.* ]]); then
+            if command -v mise >/dev/null 2>&1 && mise exec zig@0.16.0 -- zig version >/dev/null 2>&1; then
+                zig_wrap=(mise exec zig@0.16.0 --)
+            fi
+        fi
+        # shellcheck disable=SC2086
+        HERDR_PERSONAL=1 "${zig_wrap[@]}" cargo build --release --locked ${CARGO_FLAGS:-}
+        binary="${CARGO_TARGET_DIR:-target}/release/herdr-app"
+    fi
+
+    version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+    commit="$(git rev-parse --short HEAD)"
+
+    tmp_parent=""
+    if [[ -z $stage_dir ]]; then
+        tmp_parent="$(mktemp -d)"
+        trap '[[ -n $tmp_parent ]] && rm -rf -- "$tmp_parent"' EXIT
+        stage="$tmp_parent/brudr"
+    else
+        stage="$stage_dir/brudr"
+    fi
+
+    mkdir -p "$stage"
+    cp "$binary" "$stage/herdr-app"
+    chmod +x "$stage/herdr-app"
+    # Named brudr.svg (not herdr-app.svg) so update::root() stays None even under test URLs.
+    cp assets/icons/herdr-ui-icon-clean.svg "$stage/brudr.svg"
+    printf '%s-personal (%s)\n' "$version" "$commit" > "$stage/VERSION"
+    cat > "$stage/brudr" <<'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+target="$data_home/brudr/herdr-app"
+[[ -x $target ]] || target="$self_dir/herdr-app"
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/command-wrappers/bin:$HOME/.local/share/mise/shims:$PATH"
+export HERDR_APP_ID="${HERDR_APP_ID:-brudr}"
+export HERDR_APP_HOME="${HERDR_APP_HOME:-$config_home/brudr}"
+exec "$target" "$@"
+LAUNCHER
+    chmod +x "$stage/brudr"
+
+    if [[ -n $stage_dir ]]; then
+        echo "Prepared $stage ($version-personal, $commit); nothing installed."
+        exit 0
+    fi
+
+    mkdir -p "$data_home"
+    mkdir -p -m 700 "$config_home/brudr"
+    if [[ -d $app ]]; then
+        rm -rf "$prev"
+        mv "$app" "$prev"
+    fi
+    mv "$stage" "$app"
+    refresh_linux_desktop "$data_home" "$bin_dir" "$app"
+    echo "Installed $app ($version-personal, $commit) with launcher $bin_dir/brudr (HERDR_APP_HOME=$config_home/brudr)."
+    exit 0
+fi
 
 app="$HOME/Applications/brudr.app"
 prev="$HOME/Applications/brudr.prev.app"

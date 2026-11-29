@@ -599,8 +599,9 @@ impl Settings {
             pane_scrollbars: person.pane_scrollbars,
             terminal_padding: look.terminal_padding.unwrap_or(d.terminal_padding),
             terminal_opacity: look.terminal_opacity.unwrap_or(1.0).clamp(0.0, 1.0),
-            background_mode: if cfg!(target_os = "macos") { look.background_mode.unwrap_or_default() } else { crate::layout::BackgroundMode::Opaque },
-            workspace_opacity: look.workspace_alpha(cfg!(target_os = "macos")),
+            // Native Wayland/X11 and macOS surfaces composite workspace alpha without fading text.
+            background_mode: if cfg!(any(target_os = "macos", target_os = "linux")) { look.background_mode.unwrap_or_default() } else { crate::layout::BackgroundMode::Opaque },
+            workspace_opacity: look.workspace_alpha(cfg!(any(target_os = "macos", target_os = "linux"))),
             fullscreen_image: look.fullscreen_image.as_deref().map(fullscreen_image_path),
             sounds: person.sounds.clone(),
             clipboard_write: person.clipboard_write,
@@ -989,6 +990,24 @@ mod tests {
         let clicks = crate::layout_sync::State { theme: Some(ThemeChoice::One("ink".into())), ..Default::default() };
         clicks.apply(&mut win98);
         assert_eq!(Settings::compose(&person, &win98.look, true).theme, "ink");
+    }
+
+    #[test]
+    fn desktop_transparency_composes_on_macos_and_linux_only() {
+        let look: crate::layout::Node = serde_json::from_str(
+            r#"{"id":"root","type":"row","children":[],"background_mode":"blurred","workspace_opacity":0.65}"#,
+        )
+        .unwrap();
+        let s = Settings::compose(&Person::default(), &look.look, true);
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            assert_eq!(s.background_mode, crate::layout::BackgroundMode::Blurred);
+            assert_eq!(s.workspace_opacity, 0.65);
+            assert!(s.desktop_transparent());
+        } else {
+            assert_eq!(s.background_mode, crate::layout::BackgroundMode::Opaque);
+            assert_eq!(s.workspace_opacity, 1.0);
+            assert!(!s.desktop_transparent());
+        }
     }
 
     /// The guide agents read (written to the home folder) explains every

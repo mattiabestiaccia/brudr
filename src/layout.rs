@@ -210,12 +210,12 @@ fn workspace_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f3
 }
 
 impl Look {
-    pub fn desktop_transparent(&self, macos: bool) -> bool {
-        macos && matches!(self.background_mode, Some(BackgroundMode::Transparent | BackgroundMode::Blurred))
+    pub fn desktop_transparent(&self, supported: bool) -> bool {
+        supported && matches!(self.background_mode, Some(BackgroundMode::Transparent | BackgroundMode::Blurred))
     }
 
-    pub fn workspace_alpha(&self, macos: bool) -> f32 {
-        if self.desktop_transparent(macos) { self.workspace_opacity.unwrap_or(1.0) } else { 1.0 }
+    pub fn workspace_alpha(&self, supported: bool) -> f32 {
+        if self.desktop_transparent(supported) { self.workspace_opacity.unwrap_or(1.0) } else { 1.0 }
     }
 }
 
