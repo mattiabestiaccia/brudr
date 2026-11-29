@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Installs brudr's personal panels, mods, layouts, and keylists into an app home.
+# Usage: personal/pannelli/installa-pannelli [--home <app-home>] [--bin-dir <bin-dir>] [--force-look]
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+os_name="$(uname -s)"
+
+if [[ $os_name == Linux ]]; then
+    default_home="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/brudr}"
+    default_bin="${BRUDR_BIN_DIR:-$HOME/.local/bin}"
+else
+    default_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+    default_bin="${BRUDR_BIN_DIR:-$HOME/bin}"
+fi
+
+app_home="$default_home"
+bin_dir="$default_bin"
+force_look=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --home)
+            app_home="${2:?--home needs a directory}"
+            shift 2
+            ;;
+        --bin-dir)
+            bin_dir="${2:?--bin-dir needs a directory}"
+            shift 2
+            ;;
+        --force-look)
+            force_look=1
+            shift
+            ;;
+        *)
+            echo "usage: installa-pannelli [--home <app-home>] [--bin-dir <bin-dir>] [--force-look]" >&2
+            exit 64
+            ;;
+    esac
+done
+
+pannelli_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/brudr-pannelli"
+mkdir -p "$bin_dir" "$pannelli_cfg/bin"
+mkdir -p -m 700 "$pannelli_cfg/tmp" "$app_home"
+mkdir -p "$app_home/mods" "$app_home/layouts" "$app_home/data/pannelli/tasti"
+
+# Copy panel helper programs (copies, not symlinks into the editable checkout).
+for prog in brudr-pannello brudr-tasti spf-apri; do
+    cp "$here/$prog" "$bin_dir/$prog"
+    chmod 755 "$bin_dir/$prog"
+done
+ln -sfn "$bin_dir/brudr-pannello" "$pannelli_cfg/bin/nvim"
+
+# Copy personal mods.
+for mod in pannelli nuova-scheda revisioni; do
+    rm -rf "$app_home/mods/$mod"
+    cp -R "$here/mods/$mod" "$app_home/mods/$mod"
+done
+
+# Prepare herdr-transparent.json (blurred 0.65 as on the Mac reference) and brudr-pannelli.json.
+if [[ ! -f $app_home/layouts/herdr-transparent.json || $force_look == 1 ]]; then
+    python3 - "$repo/personal/transparency/herdr-transparent.json" "$app_home/layouts/herdr-transparent.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+data["background_mode"] = "blurred"
+data["workspace_opacity"] = 0.65
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+PY
+fi
+python3 -B "$here/crea-layout" "$app_home/layouts/herdr-transparent.json" "$app_home/layouts/brudr-pannelli.json"
+
+# Copy hand keylists and platform defaults for Tasti.
+cp "$here"/tasti/*.json "$app_home/data/pannelli/tasti/"
+if [[ $os_name == Linux ]]; then
+    cp "$repo/defaults/keys.json" "$app_home/data/pannelli/tasti/herdr-predefiniti.json"
+    if [[ ! -f $app_home/settings.json || $force_look == 1 ]]; then
+        cp "$here/settings.linux.json" "$app_home/settings.json"
+    fi
+    if [[ ! -f $app_home/keys.json || $force_look == 1 ]]; then
+        cp "$here/keys.linux.json" "$app_home/keys.json"
+    fi
+else
+    cp "$repo/defaults/keys.macos.json" "$app_home/data/pannelli/tasti/herdr-predefiniti.json"
+fi
+
+echo "Installed personal panels into $app_home and binaries into $bin_dir."

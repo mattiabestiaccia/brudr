@@ -89,6 +89,11 @@ LS = {"spaces": [{"id": "sp1", "tabs": [{"id": "tb1", "terminals": [
 
 
 class Opener(unittest.TestCase):
+    def setUp(self):
+        self._plat = patch.dict(os.environ, {"BRUDR_SPF_PIATTAFORMA": "darwin"})
+        self._plat.start()
+        self.addCleanup(self._plat.stop)
+
     @patch("subprocess.run")
     def test_markdown_opens_in_obsidian_by_path_also_outside_a_vault(self, run):
         for name in ("/cartella con spazi/È $() #?&.MD", "/tmp/fuori-vault/nota.md", "/tmp/-trattino.markdown"):
@@ -186,7 +191,7 @@ class Brudr(unittest.TestCase):
         self.conf.write_text(json.dumps(conf))
         env = {"HOME": str(self.casa), "HC_TERMINAL_ID": terminale, "TMPDIR": str(self.tmpdir),
                "FINTO_LOG": str(self.log), "FINTO_CONF": str(self.conf),
-               "HERDR_APP_HOME": str(self.tmp / "app")}
+               "HERDR_APP_HOME": str(self.tmp / "app"), "BRUDR_SPF_PIATTAFORMA": "darwin"}
         finestra = lambda path, fmt: self.finestre.append((path, fmt)) or 0
         finti = {"finestra": finestra, **{k: str(self.bin / k.lower()) for k in ("OPEN", "LSAPPINFO", "XATTR")}}
         with patch.dict(os.environ, env), patch.dict(OPENER["main"].__globals__, finti):
@@ -439,6 +444,56 @@ class Brudr(unittest.TestCase):
         less, = [v for v in self.voci() if v["prog"] == "less"]
         self.assertIn("non ha ricevuto il file", less["testo"])
         self.assertFalse(fifo.exists())
+
+
+class LinuxOpener(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="spf-linux-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for nome in ("obsidian", "zeditor", "xdg-open", "foot", "brudr"):
+            p = self.bin / nome
+            p.write_text("#!/bin/sh\nexit 0\n")
+            p.chmod(0o755)
+        self._env = patch.dict(
+            os.environ,
+            {
+                "BRUDR_SPF_PIATTAFORMA": "linux",
+                "HOME": str(self.tmp / "home"),
+                "XDG_CONFIG_HOME": str(self.tmp / "xdg-config"),
+                "PATH": str(self.bin),
+            },
+            clear=False,
+        )
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    @patch("subprocess.run")
+    def test_linux_openers_use_obsidian_zeditor_and_xdg_open(self, run):
+        with patch.dict(OPENER["main"].__globals__, {"strumenti": lambda: str(self.bin)}):
+            OPENER["main"](["/tmp/nota con spazi.md"])
+            self.assertEqual(run.call_args.args[0], [str(self.bin / "obsidian"), "/tmp/nota con spazi.md"])
+
+            OPENER["main"](["/tmp/codice.rs"])
+            self.assertEqual(run.call_args.args[0], [str(self.bin / "zeditor"), "/tmp/codice.rs"])
+
+            OPENER["main"](["/tmp/documento.pdf"])
+            self.assertEqual(run.call_args.args[0], [str(self.bin / "xdg-open"), "/tmp/documento.pdf"])
+
+    def test_linux_app_cli_prefers_brudr_when_brudr_config_exists(self):
+        brudr_cfg = self.tmp / "xdg-config" / "brudr"
+        brudr_cfg.mkdir(parents=True)
+        with patch.dict(os.environ, {"HERDR_APP_HOME": ""}, clear=False), \
+                patch.dict(OPENER["app_cli"].__globals__, {"strumenti": lambda: str(self.bin)}):
+            os.environ.pop("HERDR_APP_HOME", None)
+            self.assertEqual(OPENER["casa_app"](), str(brudr_cfg))
+            self.assertEqual(OPENER["app_cli"](), "brudr")
+
+    def test_linux_chiudi_finestra_does_not_call_osascript(self):
+        with patch("subprocess.Popen") as popen:
+            OPENER["chiudi_finestra"]()
+            popen.assert_not_called()
 
 
 if __name__ == "__main__":

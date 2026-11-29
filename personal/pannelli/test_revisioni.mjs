@@ -29,13 +29,15 @@ const ELENCO = { mostrate: 3, totale: 3, revisioni: [
 ] };
 const ok = (d) => ({ code: 0, stdout: JSON.stringify(d), stderr: "" });
 
-async function banco({ clic = () => ok({ ok: true, tipo: "operazione", esito: { operazione: "unisci", esito: "fatto" }, testo: "✓ Fatto" }), altro } = {}) {
+async function banco({ clic = () => ok({ ok: true, tipo: "operazione", esito: { operazione: "unisci", esito: "fatto" }, testo: "✓ Fatto" }), altro, piattaforma = "macos" } = {}) {
   const file = new Map([[`${CART}/pagina.json`, PAGINA]]);
+  const binDir = piattaforma === "linux" ? "/casa/.local/bin" : "/casa/bin";
   const b = await Banco.crea({
     file,
+    piattaforma,
     exec: (cmd, args) => {
-      if (cmd === "/casa/bin/pr-revisione-ai") return ok(ELENCO);
-      if (cmd === "/casa/bin/pr-revisione-clic") return clic(args);
+      if (cmd === `${binDir}/pr-revisione-ai`) return ok(ELENCO);
+      if (cmd === `${binDir}/pr-revisione-clic`) return clic(args);
       return altro ? altro(cmd, args) : { code: 0, stdout: "", stderr: "" };
     },
   });
@@ -274,6 +276,42 @@ test("a card note with a dragged image and a capture", async () => {
   assert.deepEqual(n.args.filter((_x, i) => n.args[i - 1] === "--immagine"), ["/x/a.png", "/x/c.JPG", cattura.args[1]]);
   assert.equal(b.v.nota, null);
   assert.ok(b.testi().join(" ").includes("Nota in coda per l'agente."));
+});
+
+test("linux revisioni uses ~/.local/bin, xdg-open, and slurp+grim capture", async () => {
+  let slurpOut = "10,20 300x200\n";
+  let fileCreato = true;
+  const b = await banco({
+    piattaforma: "linux",
+    clic: () => ok({ ok: true, tipo: "nota", immagini: ["/n/cattura.png"], immagini_perse: [], testo: "Nota in coda per l'agente." }),
+    altro: (cmd) => {
+      if (cmd === "slurp") return { code: slurpOut ? 0 : 1, stdout: slurpOut, stderr: "" };
+      if (cmd === "/bin/test") return { code: fileCreato ? 0 : 1, stdout: "", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  await b.clic(`rev-${NOME}`);
+  // Clicking the PR link uses xdg-open on Linux.
+  await b.clic("fatto-0");
+  const openCall = b.chiamate.find((c) => c.cmd === "/usr/bin/xdg-open");
+  assert.ok(openCall, "expected /usr/bin/xdg-open on Linux");
+
+  await b.clic("carta-sintesi-6-nota");
+  await b.clic("nota-cattura");
+  const slurp = b.chiamate.find((c) => c.cmd === "slurp");
+  const grim = b.chiamate.find((c) => c.cmd === "grim");
+  assert.ok(slurp);
+  assert.equal(grim.args[0], "-g");
+  assert.equal(grim.args[1], "10,20 300x200");
+  assert.match(grim.args[2], new RegExp(`^${CART}/note/cattura-\\d+\\.png$`));
+
+  // Cancelled slurp selection does not invoke grim a second time or show an error.
+  slurpOut = "";
+  fileCreato = false;
+  const primaGrim = b.chiamate.filter((c) => c.cmd === "grim").length;
+  await b.clic("nota-cattura");
+  assert.equal(b.chiamate.filter((c) => c.cmd === "grim").length, primaGrim);
+  assert.equal(b.v.esito, null);
 });
 
 test("a diff line: note to the agent, or a line comment on GitHub after Confirm", async () => {

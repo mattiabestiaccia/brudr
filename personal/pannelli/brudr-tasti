@@ -43,21 +43,62 @@ import tempfile
 import tomllib
 
 CASA = os.environ.get("BRUDR_TASTI_CASA") or os.path.expanduser("~")
-DATI = os.environ.get("BRUDR_PANNELLI_DATI") or os.path.join(CASA, ".config/herdr-app/data/pannelli")
+
+
+def _xdg_config():
+    if os.environ.get("BRUDR_TASTI_CASA"):
+        return os.path.join(CASA, ".config")
+    return os.environ.get("XDG_CONFIG_HOME") or os.path.join(CASA, ".config")
+
+
+def _app_home_default():
+    if os.environ.get("HERDR_APP_HOME") and not os.environ.get("BRUDR_TASTI_CASA"):
+        return os.environ["HERDR_APP_HOME"]
+    cfg = _xdg_config()
+    brudr_cfg = os.path.join(cfg, "brudr")
+    herdr_cfg = os.path.join(cfg, "herdr-app")
+    if sys.platform.startswith("linux") and os.path.isdir(brudr_cfg) and not os.environ.get("BRUDR_TASTI_CASA"):
+        return brudr_cfg
+    return herdr_cfg
+
+
+def _pi_doc_default():
+    candidati = [
+        os.path.join(CASA, ".local/share/mise/installs/pi/latest/lib/node_modules/@mariozechner/pi-coding-agent/docs/keybindings.md"),
+        os.path.join(CASA, ".local/share/mise/installs/pi/latest/docs/keybindings.md"),
+        "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/keybindings.md",
+    ]
+    for p in candidati:
+        if os.path.exists(p):
+            return p
+    return candidati[-1]
+
+
+DATI = os.environ.get("BRUDR_PANNELLI_DATI") or os.path.join(_app_home_default(), "data/pannelli")
 INDICE = os.path.join(DATI, "tasti.json")
 MANO = os.environ.get("BRUDR_TASTI_MANO") or os.path.join(DATI, "tasti")
 WORK = os.path.join(DATI, "tasti-work.json")
 HERDR_PREDEFINITI = os.environ.get("BRUDR_TASTI_HERDR_PREDEFINITI") or os.path.join(MANO, "herdr-predefiniti.json")
-PI_DOC = os.environ.get("BRUDR_TASTI_PI_DOC") or \
-    "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/keybindings.md"
+PI_DOC = os.environ.get("BRUDR_TASTI_PI_DOC") or _pi_doc_default()
 SALTA = {x.strip() for x in os.environ.get("BRUDR_TASTI_SALTA", "").split(",") if x.strip()}
 VERSIONE = 1
 VECCHIA = 90  # days: a hand list older than this is flagged
-PATH_PROGRAMMI = f"{CASA}/bin:{CASA}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+PATH_PROGRAMMI = (
+    f"{CASA}/bin:{CASA}/.local/bin:{CASA}/.local/share/mise/command-wrappers/bin:"
+    f"{CASA}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+)
 
 
 def casa(p):
     return os.path.join(CASA, p)
+
+
+def percorso_config(mac_rel, xdg_rel):
+    """macOS Library/... path when on Darwin or present in CASA, else XDG .config/..."""
+    mac_p = casa(mac_rel)
+    if sys.platform == "darwin" or os.path.exists(mac_p) or os.path.exists(casa("Library")):
+        return mac_p
+    return os.path.join(_xdg_config(), xdg_rel)
 
 
 def breve(p):
@@ -234,8 +275,18 @@ def umano(nome):
 
 # ---------------------------------------------------------------- sources (D)
 
+def _herdr_keys_path():
+    p_app = os.path.join(_app_home_default(), "keys.json")
+    if os.path.exists(p_app):
+        return p_app
+    p_brudr = os.path.join(_xdg_config(), "brudr/keys.json")
+    if os.path.exists(p_brudr):
+        return p_brudr
+    return casa(".config/herdr-app/keys.json")
+
+
 def herdr():
-    utente = casa(".config/herdr-app/keys.json")
+    utente = _herdr_keys_path()
     try:
         predefiniti = leggi_json(HERDR_PREDEFINITI)
     except (OSError, ValueError):
@@ -254,15 +305,19 @@ def herdr():
                 origine = origine_tutti
             else:
                 origine = "predefinito" if base.get(tasto) == azione else "utente"
-            if isinstance(azione, str) and azione.startswith("send:"):
+            if isinstance(azione, dict):
+                cmd = azione.get("command", "")
+                args = azione.get("args")
+                azione = f"{cmd} {json.dumps(args, ensure_ascii=False)}" if args else str(cmd)
+            elif isinstance(azione, str) and azione.startswith("send:"):
                 azione = "manda " + json.dumps(azione[5:])[1:-1]
-            voci.append(voce("Herdr", norma(tasto), azione, origine, breve(utente) if not origine_tutti else
+            voci.append(voce("Herdr", norma(tasto), str(azione), origine, breve(utente) if not origine_tutti else
                              breve(HERDR_PREDEFINITI), "app", contesto=f"keys.json · {sezione}"))
     return voci
 
 
 def herdr_file():
-    return [casa(".config/herdr-app/keys.json"), HERDR_PREDEFINITI]
+    return [_herdr_keys_path(), HERDR_PREDEFINITI]
 
 
 def claude_code():
@@ -371,7 +426,7 @@ def neovim_file():
 
 
 def superfile():
-    p = casa("Library/Application Support/superfile/hotkeys.toml")
+    p = percorso_config("Library/Application Support/superfile/hotkeys.toml", "superfile/hotkeys.toml")
     with open(p, "rb") as f:
         dati = tomllib.load(f)
     nomi = {}
@@ -466,7 +521,7 @@ def nushell():
     nu = programma_eseguibile("nu")
     if not nu:
         raise RuntimeError("nu non trovato")
-    config = casa("Library/Application Support/nushell/config.nu")
+    config = percorso_config("Library/Application Support/nushell/config.nu", "nushell/config.nu")
     voci = []
     # The keybindings of the config (Nushell's own, unless the user adds some), with his config loaded.
     dati = json.loads(esegui([nu, "-c", "{mode: $env.config.edit_mode, kb: $env.config.keybindings} | to json -r"],
@@ -485,7 +540,8 @@ def nushell():
 
 
 def nushell_file():
-    return [casa("Library/Application Support/nushell/config.nu"), programma_eseguibile("nu") or ""]
+    return [percorso_config("Library/Application Support/nushell/config.nu", "nushell/config.nu"),
+            programma_eseguibile("nu") or ""]
 
 
 def dentro_work(p):
@@ -496,7 +552,7 @@ def dentro_work(p):
 
 def vault_personali():
     """Obsidian's vaults, without the ones in ~/Work: their paths are compared, never opened."""
-    p = casa("Library/Application Support/obsidian/obsidian.json")
+    p = percorso_config("Library/Application Support/obsidian/obsidian.json", "obsidian/obsidian.json")
     if not os.path.exists(p):
         return []
     vault = []
@@ -525,7 +581,7 @@ def obsidian():
 
 
 def obsidian_file():
-    file = [casa("Library/Application Support/obsidian/obsidian.json")]
+    file = [percorso_config("Library/Application Support/obsidian/obsidian.json", "obsidian/obsidian.json")]
     file += [os.path.join(v, ".obsidian", "hotkeys.json") for v in vault_personali()]
     return file
 
@@ -766,6 +822,116 @@ def hammerspoon():
     return voci
 
 
+HYPR_CODICI = {
+    "10": "1", "11": "2", "12": "3", "13": "4", "14": "5", "15": "6", "16": "7", "17": "8", "18": "9", "19": "0",
+    "20": "-", "21": "=", "34": "[", "35": "]", "59": ",", "60": ".", "61": "/",
+}
+
+
+def tasto_hypr(testo):
+    t = str(testo).strip()
+    if not t or any(x in t.lower() for x in ("mouse:", "mouse_down", "mouse_up", "mouse button", "switch:")):
+        return ""
+    t = re.sub(r"\bcode:(\d+)\b", lambda m: HYPR_CODICI.get(m[1], ""), t)
+    if t.endswith("+") or t.endswith("+ ") or "code:" in t:
+        return ""
+    while True:
+        nuovo = re.sub(r"\b(SUPER|SHIFT|CTRL|CONTROL|ALT)\s+(?=(?:SUPER|SHIFT|CTRL|CONTROL|ALT)\b)", r"\1+", t, flags=re.I)
+        if nuovo == t:
+            break
+        t = nuovo
+    return norma(t)
+
+
+def _leggi_hypr_lua(percorso, origine):
+    voci = []
+    if not os.path.isfile(percorso):
+        return voci
+    testo = open(percorso, encoding="utf-8").read()
+    f = breve(percorso)
+    for fn, tasto_raw, desc in re.findall(
+        r'\bo\.(bind|rebind|bind_toggle)\(\s*"([^"]+)"\s*,\s*(?:"([^"]*)"|nil)',
+        testo,
+    ):
+        t = tasto_hypr(tasto_raw)
+        if not t:
+            continue
+        azione = desc.strip() or f"Hyprland ({fn})"
+        voci.append(voce("Hyprland", t, azione, origine, f, "globale"))
+    if 'for workspace = 1, 10 do' in testo and 'Switch to workspace' in testo:
+        for ws in range(1, 11):
+            k = "0" if ws == 10 else str(ws)
+            voci.append(voce("Hyprland", norma(f"SUPER+{k}"), f"Switch to workspace {ws}", origine, f, "globale"))
+            voci.append(voce("Hyprland", norma(f"SUPER+SHIFT+{k}"), f"Move window to workspace {ws}", origine, f, "globale"))
+            voci.append(voce("Hyprland", norma(f"SUPER+SHIFT+ALT+{k}"), f"Move window silently to workspace {ws}", origine, f, "globale"))
+    return voci
+
+
+def hyprland_file():
+    cfg_dir = os.path.join(_xdg_config(), "hypr")
+    files = []
+    if os.path.isdir(cfg_dir):
+        files.extend(sorted(os.path.join(cfg_dir, n) for n in os.listdir(cfg_dir) if n.endswith(".lua")))
+    omarchy_dir = os.environ.get("BRUDR_TASTI_OMARCHY_HYPR") or (
+        "/usr/share/omarchy/default/hypr/bindings" if not os.environ.get("BRUDR_TASTI_CASA") else ""
+    )
+    if omarchy_dir and os.path.isdir(omarchy_dir):
+        files.extend(sorted(os.path.join(omarchy_dir, n) for n in os.listdir(omarchy_dir) if n.endswith(".lua")))
+    return files or [os.path.join(cfg_dir, "bindings.lua")]
+
+
+def hyprland():
+    """Hyprland/Omarchy global keybindings: user ~/.config/hypr/*.lua overrides + Omarchy active/default bindings."""
+    cfg_dir = os.path.join(_xdg_config(), "hypr")
+    utente_voci = []
+    if os.path.isdir(cfg_dir):
+        for n in sorted(os.listdir(cfg_dir)):
+            if n.endswith(".lua"):
+                utente_voci.extend(_leggi_hypr_lua(os.path.join(cfg_dir, n), "utente"))
+    tasti_utente = {v["tasto"] for v in utente_voci}
+
+    base_voci = []
+    stampa_cmd = os.environ.get("BRUDR_TASTI_HYPR_PRINT")
+    if not stampa_cmd and not os.environ.get("BRUDR_TASTI_CASA"):
+        stampa_cmd = programma_eseguibile("omarchy-menu-keybindings")
+    if stampa_cmd and os.path.exists(stampa_cmd):
+        try:
+            out = esegui([stampa_cmd, "--print"], timeout=10)
+            for riga_raw in out.splitlines():
+                if "→" not in riga_raw:
+                    continue
+                sinistra, azione = riga_raw.split("→", 1)
+                azione = azione.split("\t", 1)[0].strip()
+                for parte in sinistra.split(" / "):
+                    t = tasto_hypr(parte)
+                    if t and t not in tasti_utente:
+                        base_voci.append(voce("Hyprland", t, azione, "predefinito", "omarchy-menu-keybindings --print", "globale"))
+        except Exception:
+            base_voci = []
+
+    if len(base_voci) <= 2:
+        omarchy_dir = os.environ.get("BRUDR_TASTI_OMARCHY_HYPR") or (
+            "/usr/share/omarchy/default/hypr/bindings" if not os.environ.get("BRUDR_TASTI_CASA") else ""
+        )
+        if omarchy_dir and os.path.isdir(omarchy_dir):
+            base_voci = []
+            for n in sorted(os.listdir(omarchy_dir)):
+                if n.endswith(".lua"):
+                    for v in _leggi_hypr_lua(os.path.join(omarchy_dir, n), "predefinito"):
+                        if v["tasto"] not in tasti_utente:
+                            base_voci.append(v)
+
+    if not utente_voci and not base_voci:
+        raise FileNotFoundError(2, "No Hyprland config", os.path.join(cfg_dir, "bindings.lua"))
+    viste, out = set(), []
+    for v in [*utente_voci, *base_voci]:
+        chiave = (v["tasto"], v["azione"])
+        if chiave not in viste:
+            viste.add(chiave, )
+            out.append(v)
+    return out
+
+
 # ---------------------------------------------------------------- hand lists (M) and Work
 
 def mano_file():
@@ -836,12 +1002,13 @@ def work():
 # name, reader, files whose change means reading again
 FONTI_D = [
     ("Herdr", herdr, herdr_file),
+    ("Hyprland", hyprland, hyprland_file),
     ("Claude Code", claude_code, lambda: [casa(".claude-brus/keybindings.json")]),
     ("Pi", pi, pi_file),
     ("Codex", codex, lambda: [casa(".codex/config.toml")]),
     ("Claude Desktop", claude_desktop, lambda: [casa("Library/Application Support/Claude/claude_desktop_config.json")]),
     ("Neovim", neovim, neovim_file),
-    ("Superfile", superfile, lambda: [casa("Library/Application Support/superfile/hotkeys.toml"),
+    ("Superfile", superfile, lambda: [percorso_config("Library/Application Support/superfile/hotkeys.toml", "superfile/hotkeys.toml"),
                                       os.path.join(MANO, "superfile.json")]),
     ("Fish", fish, fish_file),
     ("Nushell", nushell, nushell_file),
@@ -853,7 +1020,16 @@ FONTI_D = [
     ("Rectangle", rectangle, lambda: [casa("Library/Preferences/com.knollsoft.Rectangle.plist")]),
 ]
 # Programs whose source is not a file of the user's: a missing file is not news.
-FACOLTATIVI = {"Codex", "Claude Desktop", "Zed", "Rectangle", "Obsidian"}
+FACOLTATIVI = {"Codex", "Claude Desktop", "Zed", "Rectangle", "Obsidian", "Hyprland"}
+FACOLTATIVI_LINUX = FACOLTATIVI | {
+    "macOS", "Hammerspoon", "Kyria", "Superfile", "Fish", "Nushell", "Claude Code", "Pi",
+}
+
+
+def fonte_facoltativa(nome):
+    if sys.platform.startswith("linux") and not os.path.exists(casa("Library")):
+        return nome in FACOLTATIVI_LINUX
+    return nome in FACOLTATIVI
 
 
 def timbro(file):
@@ -911,10 +1087,13 @@ def genera(forza=False, voce_avanzamento=None):
             voci, avvisi = r if isinstance(r, tuple) else (r, [])
             stato.update(voci=voci, avvisi=avvisi)
         except FileNotFoundError as e:
-            stato.update(voci=[], avvisi=[] if nome in FACOLTATIVI else [f"{nome}: manca {breve(e.filename or '')}"])
+            stato.update(voci=[], avvisi=[] if fonte_facoltativa(nome) else [f"{nome}: manca {breve(e.filename or '')}"])
         except Exception as e:  # noqa: BLE001 - one broken source is reported, the panel still works
-            stato.update(voci=(vecchio or {}).get("voci", []), avvisi=[f"{nome}: non letto ({str(e)[:160]})"],
-                         errore=True)
+            if sys.platform.startswith("linux") and not os.path.exists(casa("Library")) and nome in ("Fish", "Nushell"):
+                stato.update(voci=[], avvisi=[])
+            else:
+                stato.update(voci=(vecchio or {}).get("voci", []), avvisi=[f"{nome}: non letto ({str(e)[:160]})"],
+                             errore=True)
         progs[nome] = stato
         cambiato = True
     for nome in list(progs):

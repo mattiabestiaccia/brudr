@@ -44,6 +44,7 @@ const POLL_MS = 30000;
 const NUOVE = "revisioni.nuove", APERTA = "revisioni.aperta";
 const CARTELLA_REVISIONI = () => `${home()}/.local/state/pr-revisione`;
 const FILE_VISTE = () => `${appHome()}/data/pannelli/revisioni-viste.json`;
+const binPannelli = (nome) => window()?.platform === "linux" ? `${home()}/.local/bin/${nome}` : `${home()}/bin/${nome}`;
 
 // The space's folder, or its focused pane's: never a layout block's own folder,
 // so a private panel's folder never reaches the hunk folder file.
@@ -150,7 +151,7 @@ export default class Pannelli extends View {
 
   async leggiUna() {
     let r;
-    try { r = await exec(`${home()}/bin/pr-revisione-ai`, ["elenco", "--json", "--limit", "50"], { timeout: 30000 }); } catch { return; }
+    try { r = await exec(binPannelli("pr-revisione-ai"), ["elenco", "--json", "--limit", "50"], { timeout: 30000 }); } catch { return; }
     if (!r || r.code !== 0) return; // the dot stays as it is
     let d = null;
     try { d = JSON.parse(r.stdout); } catch { d = null; }
@@ -260,7 +261,9 @@ export default class Pannelli extends View {
       if (p.segue) await this.scriviCartella(p, dir);
       const args = ["run", "--bg", "--json", "--no-parent", "--rm", "--name", nome, "--label", `${PANEL}=${p.tipo}`];
       if (p.privato) args.push("--label", `${PRIVATE}=1`);
-      args.push("--cwd", dir, "--", `${home()}/bin/brudr-pannello`, p.tipo);
+      const prog = window()?.platform === "linux" ? `${home()}/.local/bin/brudr-pannello` : `${home()}/bin/brudr-pannello`;
+      args.push("--cwd", dir, "--", prog, p.tipo);
+      if (window()?.platform === "linux") args.push(appHome());
       const r = await hc(args).catch((e) => ({ code: 1, stderr: String(e) }));
       if (r.code !== 0) {
         this.errori[p.tipo] = errore(r);
@@ -429,6 +432,19 @@ export default class Pannelli extends View {
   // A panel button: shows the panel (its terminal first), or hides it when shown.
   premi(cx, p) {
     cx.spawn(async (cx) => {
+      if (p.child === "browser" && window()?.platform === "linux") {
+        // On Linux/Hyprland, Browser toggles a tiled side-by-side browser window.
+        try {
+          const r = await exec(binPannelli("brudr-pannello"), ["browser", p.web?.url ?? "https://www.google.com/"]);
+          if (r && r.code !== 0) throw new Error(errore(r));
+          delete this.errori[p.tipo];
+        } catch (e) {
+          this.errori[p.tipo] = `Browser: ${String(e?.message ?? e).slice(0, 160)}`;
+          notify({ title: "pannelli", body: this.errori[p.tipo], level: "error" });
+        }
+        cx.notify();
+        return;
+      }
       const ora = this.attivo();
       if (ora.visibile && ora.p === p) {
         run("layout.hide", { id: "panel" });

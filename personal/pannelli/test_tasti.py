@@ -324,5 +324,76 @@ class Pannello(unittest.TestCase):
         self.assertEqual(d["b"], {"id": "tasti", "type": "block", "content": {"terminal": "brudr-tasti"}})
 
 
+class HyprlandLinux(unittest.TestCase):
+    def test_hyprland_shortcuts_and_xdg_paths_and_conflict_detection(self):
+        casa = tempfile.mkdtemp(prefix="tasti-hypr-")
+        self.addCleanup(shutil.rmtree, casa, True)
+        dati = os.path.join(casa, ".config/brudr/data/pannelli")
+        mano = os.path.join(dati, "tasti")
+        os.makedirs(mano, exist_ok=True)
+        with open(os.path.join(mano, "herdr-predefiniti.json"), "w", encoding="utf-8") as f:
+            f.write(open(os.path.join(REPO, "defaults/keys.json"), encoding="utf-8").read())
+
+        # Herdr keys with one intentional Super+W collision and one object pane.resize action.
+        brudr_cfg = os.path.join(casa, ".config/brudr")
+        with open(os.path.join(brudr_cfg, "keys.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "global": {
+                    "cmd-w": "pane.close",
+                    "ctrl-shift-t": "pannelli.scheda-terminale",
+                    "ctrl-alt-=": {"command": "pane.resize", "args": {"width": 0.6}},
+                },
+                "terminal": {"ctrl-shift-c": "terminal.copy"},
+            }, f)
+
+        # User Hyprland bindings.lua + fake omarchy-menu-keybindings --print script.
+        hypr_dir = os.path.join(casa, ".config/hypr")
+        os.makedirs(hypr_dir, exist_ok=True)
+        with open(os.path.join(hypr_dir, "bindings.lua"), "w", encoding="utf-8") as f:
+            f.write('o.rebind("SUPER + SHIFT + E", "Gmail", "gmail")\n')
+
+        hypr_print = os.path.join(casa, "hypr-print")
+        with open(hypr_print, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/bin/sh\n"
+                "printf 'SUPER + W / SUPER + Q               → Close window\\n'\n"
+                "printf 'SHIFT ALT + D                       → Download Video from Web App\\n'\n"
+                "printf 'SUPER + 1                           → Switch to workspace 1\\n'\n"
+                "printf 'SUPER + LEFT MOUSE BUTTON           → Move window\\n'\n"
+            )
+        os.chmod(hypr_print, 0o755)
+
+        # XDG Superfile hotkeys on Linux (no ~/Library).
+        spf_dir = os.path.join(casa, ".config/superfile")
+        os.makedirs(spf_dir, exist_ok=True)
+        with open(os.path.join(spf_dir, "hotkeys.toml"), "w", encoding="utf-8") as f:
+            f.write("confirm = ['enter']\n")
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith("BRUDR_")}
+        env.update(
+            BRUDR_TASTI_CASA=casa,
+            BRUDR_PANNELLI_DATI=dati,
+            BRUDR_TASTI_SALTA="Neovim,Fish,Nushell",
+            BRUDR_TASTI_HYPR_PRINT=hypr_print,
+            BRUDR_TASTI_SENZA_COLORI="1",
+        )
+        r = subprocess.run([sys.executable, "-B", TASTI, "controlla"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        indice = json.load(open(os.path.join(dati, "tasti.json"), encoding="utf-8"))
+        hypr_voci = {v["tasto"]: v for v in indice["programmi"]["Hyprland"]["voci"]}
+        self.assertEqual(hypr_voci["shift+cmd+e"]["origine"], "utente")
+        self.assertEqual(hypr_voci["cmd+w"]["azione"], "Close window")
+        self.assertEqual(hypr_voci["cmd+q"]["azione"], "Close window")
+        self.assertEqual(hypr_voci["alt+shift+d"]["azione"], "Download Video from Web App")
+        self.assertEqual(hypr_voci["cmd+1"]["azione"], "Switch to workspace 1")
+        # Mouse bindings are skipped; Hyprland global Super+W conflict on Herdr cmd-w is detected!
+        self.assertIn("conflitto: Herdr cmd+w (pane.close): Hyprland lo prende prima (Close window)", r.stdout)
+        # XDG Superfile hotkeys were indexed too.
+        self.assertEqual(len(indice["programmi"]["Superfile"]["voci"]), 1)
+        # Object action in keys.json was indexed cleanly.
+        herdr_voci = {v["tasto"]: v["azione"] for v in indice["programmi"]["Herdr"]["voci"]}
+        self.assertIn("pane.resize", herdr_voci["ctrl+alt+="])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

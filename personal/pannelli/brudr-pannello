@@ -36,13 +36,26 @@ set -u
 
 PANNELLI_BIN="${BRUDR_PANNELLI_BIN:-$HOME/.config/brudr-pannelli/bin}"
 PANNELLI_TMP="${BRUDR_PANNELLI_TMP:-$HOME/.config/brudr-pannelli/tmp}"
-CARTELLE="${BRUDR_PANNELLI_DATI:-$HOME/.config/herdr-app/data/pannelli}"
-SPF_BASE="${BRUDR_SPF_BASE:-$HOME/Library/Application Support/superfile/config.toml}"
+APP_HOME_ARG="${2:-}"
+if [ -n "$APP_HOME_ARG" ] && [ "$(basename "$0")" != nvim ] && [ "${1:-}" != browser ]; then
+  DEFAULT_DATI="$APP_HOME_ARG/data/pannelli"
+elif [ "$(uname -s)" = Linux ] && [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/brudr" ]; then
+  DEFAULT_DATI="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/brudr}/data/pannelli"
+else
+  DEFAULT_DATI="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/pannelli"
+fi
+CARTELLE="${BRUDR_PANNELLI_DATI:-$DEFAULT_DATI}"
+if [ "$(uname -s)" = Darwin ]; then
+  DEFAULT_SPF_BASE="$HOME/Library/Application Support/superfile/config.toml"
+else
+  DEFAULT_SPF_BASE="${XDG_CONFIG_HOME:-$HOME/.config}/superfile/config.toml"
+fi
+SPF_BASE="${BRUDR_SPF_BASE:-$DEFAULT_SPF_BASE}"
 PROVA="${BRUDR_PANNELLO_PROVA:-}"
 TTY="${BRUDR_PANNELLO_TTY:-/dev/tty}"
 RIPARTI=75 # hunk_segue: the folder changed, start again without waiting
 # The core gives programs the login session's environment, not a shell's PATH.
-PATH="$HOME/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
+PATH="$HOME/bin:$HOME/.local/bin:$HOME/.local/share/mise/command-wrappers/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
 
 # Neovim without traces on disk. --cmd runs before the user's config, -c after
 # it (LazyVim turns undofile on); the autocmd covers every buffer opened later.
@@ -79,11 +92,69 @@ if [ "$(basename "$0")" = nvim ]; then
   exec "$vero" "${NVIM_PRIVATO[@]}" "$@"
 fi
 
+browser_hyprland() { # side-by-side browser window on Hyprland/Omarchy (toggle show/hide)
+  local url="${1:-https://www.google.com/}"
+  if [ -n "$PROVA" ]; then
+    printf 'browser: %s\n' "$url"
+    return 0
+  fi
+  if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || ! command -v hyprctl >/dev/null 2>&1; then
+    exec xdg-open "$url"
+  fi
+  python3 - "$url" <<'PY'
+import json, subprocess, sys, time
+
+url = sys.argv[1]
+TAG = "brudr-browser"
+SPECIAL = "special:brudr-browser"
+
+def hypr_json(cmd):
+    r = subprocess.run(["hyprctl", "-j", cmd], capture_output=True, text=True)
+    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+
+def has_tag(client, want):
+    return any(str(t).rstrip("*") == want for t in (client.get("tags") or []))
+
+ws = (hypr_json("activeworkspace") or {}).get("id")
+clients = hypr_json("clients") or []
+tagged = [c for c in clients if has_tag(c, TAG)]
+if tagged and ws is not None:
+    win = tagged[0]
+    addr = win["address"]
+    cur_ws = (win.get("workspace") or {}).get("name", "")
+    cur_id = (win.get("workspace") or {}).get("id")
+    if cur_id == ws and cur_ws != SPECIAL:
+        subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"{SPECIAL},address:{addr}"], check=False)
+    else:
+        subprocess.run(["hyprctl", "dispatch", "movetoworkspace", f"{ws},address:{addr}"], check=False)
+        subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{addr}"], check=False)
+    sys.exit(0)
+
+before = {c.get("address") for c in clients}
+if subprocess.run(["sh", "-c", "command -v omarchy-launch-browser >/dev/null 2>&1"]).returncode == 0:
+    subprocess.Popen(["omarchy-launch-browser", "--new-window", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+else:
+    subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+for _ in range(30):
+    time.sleep(0.1)
+    now = hypr_json("clients") or []
+    added = [c for c in now if c.get("address") not in before and c.get("class") != "brudr"]
+    if added:
+        subprocess.run(["hyprctl", "dispatch", "tagwindow", f"+{TAG}", f"address:{added[0]['address']}"], check=False)
+        break
+PY
+}
+
 tipo=${1:-}
+if [ "$tipo" = browser ]; then
+  browser_hyprland "${2:-https://www.google.com/}"
+  exit $?
+fi
 case $tipo in
   spf|nvim|privato) privato=1 ;;
   hunk|quota|tasti) privato=0 ;;
-  *) echo "usage: brudr-pannello spf|nvim|hunk|quota|tasti|privato" >&2; exit 64 ;;
+  *) echo "usage: brudr-pannello spf|nvim|hunk|quota|tasti|privato|browser [arg]" >&2; exit 64 ;;
 esac
 
 pulisci_schermo() { printf '\033[3J\033[H\033[2J'; }
@@ -189,7 +260,14 @@ avvia() {
     tasti) esegui brudr-tasti ;;
     # config.fish moves ~/bin and /opt/homebrew/bin to the front of PATH
     # (fish_add_path --move): -C runs after it and puts the private nvim first again.
-    privato) esegui fish --private -C 'set -gx PATH $BRUDR_PANNELLI_BIN $PATH' ;;
+    # On Linux without fish installed, fall back to a no-rc, no-history shell.
+    privato)
+      if [ "${BRUDR_PANNELLO_SENZA_FISH:-}" != 1 ] && { [ -n "$PROVA" ] || command -v fish >/dev/null 2>&1; }; then
+        esegui fish --private -C 'set -gx PATH $BRUDR_PANNELLI_BIN $PATH'
+      else
+        HISTFILE=/dev/null HISTSIZE=0 HISTFILESIZE=0 PS1='(private) \w \$ ' \
+          esegui "${SHELL:-/bin/bash}" --norc --noprofile
+      fi ;;
   esac
 }
 

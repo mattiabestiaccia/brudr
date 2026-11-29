@@ -104,6 +104,28 @@ class BrudrPannello(Cartella):
         _, out, _ = self.pannello("privato")
         self.assertIn("fish --private -C set -gx PATH $BRUDR_PANNELLI_BIN $PATH", out)
 
+    def test_shell_privata_senza_fish_usa_shell_senza_storia(self):
+        c, out, _ = self.pannello("privato", BRUDR_PANNELLO_SENZA_FISH="1", SHELL="/bin/bash")
+        self.assertEqual(c, 0)
+        self.assertIn("esegue: /bin/bash --norc --noprofile", out)
+
+    def test_browser_linux_in_prova(self):
+        c, out, _ = self.pannello("browser", "https://example.com/")
+        self.assertEqual(c, 0)
+        self.assertIn("browser: https://example.com/", out)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux XDG Superfile path")
+    def test_spf_usa_percorso_xdg_su_linux(self):
+        xdg = os.path.join(self.tmp, "xdg-cfg")
+        os.makedirs(os.path.join(xdg, "superfile"), exist_ok=True)
+        with open(os.path.join(xdg, "superfile", "config.toml"), "w", encoding="utf-8") as f:
+            f.write('sidebar_width = 24\n')
+        e = self.env(XDG_CONFIG_HOME=xdg)
+        e.pop("BRUDR_SPF_BASE", None)
+        r = subprocess.run([PANNELLO, "spf"], env=e, cwd=self.tmp, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("spf.toml| sidebar_width = 24", r.stdout)
+
     def test_tipo_sconosciuto(self):
         c, _, err = self.pannello("boh")
         self.assertEqual(c, 64)

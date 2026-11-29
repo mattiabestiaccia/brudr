@@ -89,6 +89,7 @@ export const setShared = (k, v) => { b().condivisi.set(k, clone(v)); return null
 export const theme = () => new Proxy({}, { get: (_t, k) => String(k) });
 export const settings = () => ({ zoom: 1, font_family: "JetBrains Mono" });
 export const notify = (n) => { b().avvisi.push(n); return null; };
+export const window = () => ({ platform: b().piattaforma ?? "macos", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true });
 export const nextCommand = () => { b().comandiChiesti++; return new Promise(() => {}); };`);
   cartellaModuli = tmp;
   return tmp;
@@ -157,6 +158,7 @@ export class Banco {
   constructor(Revisioni, o) {
     this.Revisioni = Revisioni;
     this.home = o.home ?? "/casa";
+    this.piattaforma = o.piattaforma ?? "macos";
     this.execFn = o.exec ?? (() => ({ code: 0, stdout: "", stderr: "" }));
     this.file = o.file ?? new Map();
     this.layout = o.layout ?? layoutIniziale();

@@ -19,7 +19,7 @@
 //   layout file (a web block has no API: a new URL recreates the view).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify } from "herdr";
+import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window } from "herdr";
 import {
   STATI, coloreTono, IMMAGINE, MAX_IMMAGINI, ATTESA_S, leggiElenco, leggiPagina, albero, sezioneScelta,
   elementoCarta, paragrafi, cella, piano, operazioni, offerte, statoDopo, argomentiClic, leggiRisposta, rigaEsito,
@@ -38,8 +38,9 @@ const LARGHEZZA = 368; // the panel column's width in the layout, put back when 
 const PESO = 3;
 const RIGHE_PER_FILE = 600; // a diff file longer than this: the rest is in Lavish
 const icona = (nome) => `mods/revisioni/icone/${nome}.svg`;
-const bin = (nome) => `${home()}/bin/${nome}`;
-const OPEN = "/usr/bin/open";
+const ehLinux = () => window()?.platform === "linux";
+const bin = (nome) => ehLinux() ? `${home()}/.local/bin/${nome}` : `${home()}/bin/${nome}`;
+const OPEN = () => ehLinux() ? "/usr/bin/xdg-open" : "/usr/bin/open";
 // The purple dot (a PR review is not opened in Bruvish by the agent, brudr marks it): the pannelli mod works out the new reviews and publishes their names
 // in NUOVE; this mod tells it, in APERTA, which review the panel shows, so it counts as seen.
 const NUOVE = "revisioni.nuove", APERTA = "revisioni.aperta";
@@ -248,14 +249,21 @@ export default class Revisioni extends View {
     const r = this.r;
     if (!r?.cartella) return;
     const dir = `${r.cartella}/note`, file = `${dir}/cattura-${Date.now()}.png`;
+    const linux = ehLinux();
     cx.spawn(async (cx) => {
       try {
         await exec("/bin/mkdir", ["-p", dir]);
-        await exec("/usr/sbin/screencapture", ["-i", file], { timeout: 300000 });
+        if (linux) {
+          const sel = await exec("slurp", [], { timeout: 300000 });
+          const area = (sel?.stdout ?? "").trim();
+          if (sel?.code === 0 && area) await exec("grim", ["-g", area, file], { timeout: 30000 });
+        } else {
+          await exec("/usr/sbin/screencapture", ["-i", file], { timeout: 300000 });
+        }
         const c = await exec("/bin/test", ["-s", file]);
         if (c.code === 0) this.aggiungi([file]);
       } catch (e) {
-        this.esito = { testo: `Cattura non riuscita: ${testoErrore(e, "screencapture")}`, tono: "rosso" };
+        this.esito = { testo: `Cattura non riuscita: ${testoErrore(e, linux ? "grim/slurp" : "screencapture")}`, tono: "rosso" };
       }
       cx.notify();
     });
@@ -481,7 +489,7 @@ export default class Revisioni extends View {
   valoreFatto(f, i, t) {
     if (f.type === "link" && /^https:\/\//.test(f.href ?? "")) {
       return div().id(`fatto-${i}`).text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.8))
-        .tooltip(f.href).on_click(() => { exec(OPEN, [f.href]); }).child(piano(f.text));
+        .tooltip(f.href).on_click(() => { exec(OPEN(), [f.href]); }).child(piano(f.text));
     }
     if (f.type === "delta") {
       return h_flex().gap(6).text_size(12).child(div().child(piano(f.text)))
@@ -575,7 +583,7 @@ export default class Revisioni extends View {
       .child(div().size(7).rounded(4).flex_none().bg(tono))
       .child(div().flex_1().min_w(0).font_semibold().text_size(13).text_color(paletteRevisione(t).titolo).child(piano(c.title ?? "")))
       .children((c.labels ?? []).map((l, i) => this.chip(`${id}-l${i}`, l.text, l.tone, t)))
-      .when(Boolean(c.voice), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec("/usr/bin/say", [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
+      .when(Boolean(c.voice), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec(ehLinux() ? "spd-say" : "/usr/bin/say", [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
       .when(c.help !== undefined || c.summary !== undefined, (e) => e.child(this.bottone(`${id}-aiuto`, "?", (_e, cx) => {
         aiuto ? this.aiuto.delete(id) : this.aiuto.add(id); cx.notify();
       }, t, { aiuto: "A cosa serve questa carta" })))
@@ -596,7 +604,7 @@ export default class Revisioni extends View {
       .when(Boolean(tabellaSenzaTesta(c.table)), (e) => e.child(this.tabellaEtichette(id, tabellaSenzaTesta(c.table), t)))
       .when(Array.isArray(c.images), (e) => e.child(v_flex().gap(4).children(c.images.map((im, i) => h_flex().id(`${id}-im${i}`).gap(6).items_center()
         .cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Apri l'immagine")
-        .on_click(() => { if (this.r?.cartella && /^[A-Za-z0-9][\w.-]*$/.test(im.file)) exec(OPEN, [`${this.r.cartella}/${im.file}`]); })
+        .on_click(() => { if (this.r?.cartella && /^[A-Za-z0-9][\w.-]*$/.test(im.file)) exec(OPEN(), [`${this.r.cartella}/${im.file}`]); })
         .child(svg(icona("immagine")).size(14).text_color(t.accent))
         .child(div().text_size(12).text_color(t.accent).child(piano(im.caption ?? im.file)))))))
       .when(Array.isArray(c.events), (e) => e.child(v_flex().gap(4).children(c.events.map((ev, i) => h_flex().gap(7).items_start()

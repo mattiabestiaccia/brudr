@@ -30,6 +30,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import socket
 import stat
@@ -119,12 +120,62 @@ end run
 '''
 
 
+def piattaforma():
+    return os.environ.get("BRUDR_SPF_PIATTAFORMA") or sys.platform
+
+
+def eh_mac():
+    return piattaforma() == "darwin"
+
+
 def strumenti():
-    """PATH for hc, herdr-app, nu and less: the core gives programs the login
+    """PATH for hc, brudr/herdr-app, nu and less: the core gives programs the login
     session's environment, not a shell's PATH."""
     casa = os.path.expanduser("~")
-    prima = [f"{casa}/bin", f"{casa}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    prima = [
+        f"{casa}/bin",
+        f"{casa}/.local/bin",
+        f"{casa}/.local/share/mise/command-wrappers/bin",
+        f"{casa}/.local/share/mise/shims",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ]
     return os.pathsep.join(prima + [d for d in os.environ.get("PATH", "").split(os.pathsep) if d])
+
+
+def trova_prog(*nomi):
+    path = strumenti()
+    for nome in nomi:
+        trovato = shutil.which(nome, path=path)
+        if trovato:
+            return trovato
+    return None
+
+
+def casa_app():
+    if os.environ.get("HERDR_APP_HOME"):
+        return os.environ["HERDR_APP_HOME"]
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    if not eh_mac():
+        brudr_dir = os.path.join(xdg, "brudr")
+        herdr_sock = os.path.join(xdg, "herdr-app", "herdr-app.sock")
+        if os.path.exists(os.path.join(brudr_dir, "herdr-app.sock")) or (
+            os.path.isdir(brudr_dir) and not os.path.exists(herdr_sock)
+        ):
+            return brudr_dir
+    return os.path.join(xdg, "herdr-app")
+
+
+def app_cli():
+    if not eh_mac():
+        casa = casa_app()
+        if casa.endswith("/brudr") and trova_prog("brudr"):
+            return "brudr"
+        if not trova_prog("herdr-app") and trova_prog("brudr"):
+            return "brudr"
+    return "herdr-app"
 
 
 def leggi(path):
@@ -173,17 +224,37 @@ def table(path, fmt):
 
 def finestra(path, fmt):
     title = f"Nushell — {path.name}"
-    return subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", VIEW, title],
-                          input=table(path, fmt)).returncode
+    dati = table(path, fmt)
+    if eh_mac():
+        return subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", VIEW, title],
+                              input=dati).returncode
+    term = trova_prog("foot")
+    if not term:
+        return 1
+    with Canale() as canale:
+        try:
+            subprocess.Popen(
+                [term, "-T", title, sys.executable, os.path.abspath(__file__), "--finestra-pipe", canale.fifo],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return 1
+        return 0 if canale.consegna(dati, ATTESA_TERMINALE) else 1
 
 
 # ---- brudr: herdr-core (hc) and the window (herdr-app)
 
 def chiama(argv):
     """(code, stdout) of a short hc or herdr-app call; (None, "") when it cannot run."""
+    env = {**os.environ, "PATH": strumenti()}
+    if not eh_mac() and "HERDR_APP_HOME" not in env:
+        env["HERDR_APP_HOME"] = casa_app()
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=CHIAMATA,
-                           stdin=subprocess.DEVNULL, env={**os.environ, "PATH": strumenti()})
+                           stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None, ""
     return p.returncode, p.stdout
@@ -215,7 +286,7 @@ def nostra(rec):
 
 
 def finestra_do(comando, argomenti):
-    code, out = chiama(["herdr-app", "do", comando, json.dumps(argomenti)])
+    code, out = chiama([app_cli(), "do", comando, json.dumps(argomenti)])
     return code == 0, out
 
 
@@ -298,7 +369,7 @@ def avvia_nel_pannello(argv):
 
 def pane_di(terminale):
     """The pane of a tab showing this terminal, from herdr-app ls; None if none."""
-    code, out = chiama(["herdr-app", "ls"])
+    code, out = chiama([app_cli(), "ls"])
     if code != 0:
         return None
     try:
@@ -324,8 +395,7 @@ def avvia_accanto(argv, terminale):
 
 def porta_davanti():
     """brudr (or Herdr) to the front; never starts an app."""
-    casa = os.environ.get("HERDR_APP_HOME") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr-app")
+    casa = casa_app()
     # What a second launch of the app does: its window comes to the front.
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
@@ -335,6 +405,10 @@ def porta_davanti():
             s.recv(4096)
     except OSError:
         pass
+    if not eh_mac():
+        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            chiama(["hyprctl", "dispatch", "focuswindow", "class:^brudr$"])
+        return
     # macOS may not let a background app take the front by itself: open
     # activates a running app as a click in the Dock does. Only a running one.
     for bundle in APP:
@@ -354,8 +428,32 @@ def avvia_in_brudr(argv):
 
 
 def avvia_nel_terminale(argv, canale):
-    """The view in a new window of macOS Terminal, by Launch Services (open):
-    no Apple Events from whatever app Superfile runs in."""
+    """The view in a new terminal window (macOS Terminal via open, or Linux terminal)."""
+    if not eh_mac():
+        cmd = [sys.executable, *argv]
+        for candidato in (
+            ("xdg-terminal-exec", []),
+            ("foot", []),
+            ("ghostty", ["-e"]),
+            ("alacritty", ["-e"]),
+            ("kitty", []),
+        ):
+            prog = trova_prog(candidato[0])
+            if not prog:
+                continue
+            try:
+                subprocess.Popen(
+                    [prog, *candidato[1], *cmd],
+                    start_new_session=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env={**os.environ, "PATH": strumenti()},
+                )
+                return True
+            except OSError:
+                continue
+        return False
     riga = " ".join(shlex.quote(a) for a in [sys.executable, *argv])
     try:
         fd = os.open(canale.comando, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
@@ -504,6 +602,8 @@ def torna_a_superfile():
 def chiudi_finestra():
     """Terminal: closes the view's window once its shell has ended. Detached,
     so it outlives the view and the shell."""
+    if not eh_mac():
+        return
     try:
         tty = os.ttyname(sys.stdin.fileno())
     except OSError:
@@ -515,6 +615,32 @@ def chiudi_finestra():
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         pass
+
+
+def finestra_pipe(fifo):
+    os.umask(0o077)
+    signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        def scaduto(*_):
+            raise TimeoutError("no data")
+        signal.signal(signal.SIGALRM, scaduto)
+        signal.alarm(ATTESA)
+        try:
+            with open(fifo, "rb") as f:
+                dati = f.read(LIMIT + 1024)
+        finally:
+            signal.alarm(0)
+            try:
+                os.unlink(fifo)
+            except OSError:
+                pass
+        pager(dati, "finestra")
+    except (OSError, TimeoutError):
+        pass
+    finally:
+        sys.stdout.write("\x1b[3J\x1b[H\x1b[2J")
+        sys.stdout.flush()
+    return 0
 
 
 def vista(fifo, modo):
@@ -557,6 +683,8 @@ def vista(fifo, modo):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[0] == "--finestra-pipe":
+        return finestra_pipe(argv[1])
     if len(argv) == 3 and argv[0] == "--vista":
         return vista(argv[1], argv[2])
     if len(argv) != 1:
@@ -566,18 +694,29 @@ def main(argv):
     path = Path(os.path.abspath(argv[0]))
     # Same extension rule as Go's filepath.Ext, including dotfiles like .env.
     ext = path.name.rpartition(".")[2].lower() if "." in path.name else ""
-    if ext in MARKDOWN:
-        # Obsidian 1.14.4 opens any Markdown file, also outside a vault, from Open with
-        # (changelog of 5 October 2026). obsidian://open?path= still needs a vault.
-        command = ["/usr/bin/open", "-a", "Obsidian", str(path)]
-    elif ext in CODE:
-        command = ["/usr/bin/open", "-a", "Zed", str(path)]
-    elif ext in DATA:
+    if ext in DATA:
         if mostra(path, DATA[ext]):
             return 0
         return finestra(path, DATA[ext])
+    if eh_mac():
+        if ext in MARKDOWN:
+            # Obsidian 1.14.4 opens any Markdown file, also outside a vault, from Open with
+            # (changelog of 5 October 2026). obsidian://open?path= still needs a vault.
+            command = ["/usr/bin/open", "-a", "Obsidian", str(path)]
+        elif ext in CODE:
+            command = ["/usr/bin/open", "-a", "Zed", str(path)]
+        else:
+            command = ["/usr/bin/open", str(path)]
     else:
-        command = ["/usr/bin/open", str(path)]
+        xdg_open = trova_prog("xdg-open") or "/usr/bin/xdg-open"
+        if ext in MARKDOWN:
+            obs = trova_prog("obsidian")
+            command = [obs, str(path)] if obs else [xdg_open, str(path)]
+        elif ext in CODE:
+            zed = trova_prog("zeditor", "zed")
+            command = [zed, str(path)] if zed else [xdg_open, str(path)]
+        else:
+            command = [xdg_open, str(path)]
     return subprocess.run(command).returncode
 
 
