@@ -56,12 +56,13 @@ function cartella() {
   return pane?.cwd || space.folder || null;
 }
 
-const record = (p) => terminals().find((t) => t.name === nomeDi(p) && t.state === "live");
+const record = (p) => terminals().find((t) => t.name === nomeDi(p) && t.state === "live"
+  && typeof t.address === "string" && !t.address.includes("/"));
 
 // A terminal is the panel's only with the labels the panel gave it.
 function nostro(rec, p) {
   const l = rec?.labels ?? {};
-  return l[PANEL] === p.tipo && (!p.privato || Boolean(l[PRIVATE]));
+  return l[PANEL] === p.tipo && (!p.privato || l[PRIVATE] === "1");
 }
 
 function errore(r) {
@@ -239,9 +240,10 @@ export default class Pannelli extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  // The panel's live terminal, or a new one. Resolves to true when one was created.
+  // true: created, false: already available (or no terminal needed), null: unavailable.
   async garantisci(p) {
-    if (!terminale(p) || this.creando.has(p.tipo)) return false;
+    if (!terminale(p)) return false;
+    if (this.creando.has(p.tipo)) return null;
     const presente = record(p);
     if (presente) return this.controlla(presente, p);
     this.creando.add(p.tipo);
@@ -267,7 +269,7 @@ export default class Pannelli extends View {
       const r = await hc(args).catch((e) => ({ code: 1, stderr: String(e) }));
       if (r.code !== 0) {
         this.errori[p.tipo] = errore(r);
-        return false;
+        return null;
       }
       delete this.errori[p.tipo];
       return true;
@@ -288,7 +290,7 @@ export default class Pannelli extends View {
       notify({ title: "pannelli", body: msg, level: "error" });
     }
     run("layout.hide", { id: "panel" });
-    return false;
+    return null;
   }
 
   attivo() {
@@ -414,7 +416,7 @@ export default class Pannelli extends View {
         this.ultima = chiave;
         cx.spawn(async (cx) => {
           const creato = await this.garantisci(attuale);
-          if (attuale.segue && !creato) {
+          if (attuale.segue && creato === false) {
             const dir = cartella();
             if (dir) await this.scriviCartella(attuale, dir);
           }
@@ -453,6 +455,10 @@ export default class Pannelli extends View {
       }
       // Created before it shows, so the block attaches to a terminal that exists.
       const creato = await this.garantisci(p);
+      if (creato === null) {
+        cx.notify();
+        return;
+      }
       if (!this.haBlocco(p)) {
         // brudr dropped the block: put it back, render shows it once it is there.
         this.daMostrare = p;
@@ -531,7 +537,7 @@ export default class Pannelli extends View {
           .tooltip(daVedere.length === 1 ? "Una revisione nuova" : `${daVedere.length} revisioni nuove`)))
         .when(Boolean(p.privato), el => el.child(div().size(5).rounded(3).bg(on ? t.foreground : t.dim)));
     };
-    const msg = attuale ? this.errori[attuale.tipo] : Object.values(this.errori)[0];
+    const msg = (attuale && this.errori[attuale.tipo]) || Object.values(this.errori)[0];
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })

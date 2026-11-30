@@ -118,13 +118,18 @@ class BrudrPannello(Cartella):
     def test_spf_usa_percorso_xdg_su_linux(self):
         xdg = os.path.join(self.tmp, "xdg-cfg")
         os.makedirs(os.path.join(xdg, "superfile"), exist_ok=True)
+        bin_privato = os.path.join(xdg, "brudr-pannelli", "bin")
+        os.makedirs(bin_privato)
+        os.symlink(PANNELLO, os.path.join(bin_privato, "nvim"))
         with open(os.path.join(xdg, "superfile", "config.toml"), "w", encoding="utf-8") as f:
             f.write('sidebar_width = 24\n')
         e = self.env(XDG_CONFIG_HOME=xdg)
-        e.pop("BRUDR_SPF_BASE", None)
+        for key in ("BRUDR_SPF_BASE", "BRUDR_PANNELLI_BIN", "BRUDR_PANNELLI_TMP"):
+            e.pop(key, None)
         r = subprocess.run([PANNELLO, "spf"], env=e, cwd=self.tmp, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("spf.toml| sidebar_width = 24", r.stdout)
+        self.assertIn(f"TMPDIR: {xdg}/brudr-pannelli/tmp/spf.", r.stdout)
 
     def test_tipo_sconosciuto(self):
         c, _, err = self.pannello("boh")
@@ -544,6 +549,14 @@ class ModPannelli(unittest.TestCase):
         r = subprocess.run(["node", PROVA_MOD, MODS, layout], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         esiti = json.loads(r.stdout)
+        guasto, riprova, etichetta = esiti["avvioNeovim"]
+        self.assertFalse(guasto["visibile"])
+        self.assertIsNone(guasto["nvim"])
+        self.assertEqual(guasto["errore"], "launch failed")
+        self.assertTrue(riprova["visibile"])
+        self.assertEqual(riprova["nvim"]["labels"]["brudr.private"], "1")
+        self.assertFalse(etichetta["visibile"])
+        self.assertIn("missing labels", etichetta["errore"])
         tutti = FIGLI
         # brudr saves the layout before the mod looks, or not yet: same end.
         for caso in ("salvaPrima", "senzaSalvare", "fileSenzaNeovim"):

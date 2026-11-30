@@ -328,6 +328,29 @@ function esito(b) {
   };
 }
 
+async function avvioNeovim() {
+  globalThis.MEMORIA = new Map();
+  const b = new Brudr(fs.readFileSync(layoutFile, "utf8"));
+  globalThis.BRUDR = b;
+  b.core.set("mac/brudr-nvim", { address: "mac/t1", name: "brudr-nvim", state: "live",
+    labels: { "brudr.panel": "nvim", "brudr.private": "1" } });
+  const v = new Pannelli();
+  v.init(null, cx(b));
+  const hc = b.hc.bind(b);
+  b.hc = (args) => args[0] === "run" ? { code: 1, stderr: "launch failed" } : hc(args);
+  const stato = () => clone({ ...esito(b), errore: v.errori.nvim });
+  await quieto(b, v);
+  await clic(b, v, "neovim");
+  const guasto = stato();
+  b.hc = hc;
+  await clic(b, v, "neovim");
+  const riprova = stato();
+  await clic(b, v, "neovim");
+  b.core.get("brudr-nvim").labels["brudr.private"] = "0";
+  await clic(b, v, "neovim");
+  return [guasto, riprova, stato()];
+}
+
 // Scenario: Neovim shown, its terminal killed, brudr saves (or not yet) before
 // the mod looks; then two clicks on the Neovim button (hide, show).
 async function scenario(salvaPrima) {
@@ -523,6 +546,7 @@ async function pallino() {
 }
 
 const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(false), fileSenzaNeovim: await fileSenzaNeovim(),
+  avvioNeovim: await avvioNeovim(),
   browser: await browser(), vista: await vista(), revisioni: await revisioni(), pallino: await pallino() };
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify(out, null, 1));

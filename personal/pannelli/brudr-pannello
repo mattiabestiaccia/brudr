@@ -34,13 +34,15 @@
 # and prints whether it found one (tests).
 set -u
 
-PANNELLI_BIN="${BRUDR_PANNELLI_BIN:-$HOME/.config/brudr-pannelli/bin}"
-PANNELLI_TMP="${BRUDR_PANNELLI_TMP:-$HOME/.config/brudr-pannelli/tmp}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+PANNELLI_BIN="${BRUDR_PANNELLI_BIN:-$CONFIG_HOME/brudr-pannelli/bin}"
+PANNELLI_TMP="${BRUDR_PANNELLI_TMP:-$CONFIG_HOME/brudr-pannelli/tmp}"
 APP_HOME_ARG="${2:-}"
 if [ -n "$APP_HOME_ARG" ] && [ "$(basename "$0")" != nvim ] && [ "${1:-}" != browser ]; then
+  export HERDR_APP_HOME="$APP_HOME_ARG"
   DEFAULT_DATI="$APP_HOME_ARG/data/pannelli"
-elif [ "$(uname -s)" = Linux ] && [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/brudr" ]; then
-  DEFAULT_DATI="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/brudr}/data/pannelli"
+elif [ "$(uname -s)" = Linux ] && [ -d "$CONFIG_HOME/brudr" ]; then
+  DEFAULT_DATI="${HERDR_APP_HOME:-$CONFIG_HOME/brudr}/data/pannelli"
 else
   DEFAULT_DATI="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/pannelli"
 fi
@@ -48,7 +50,7 @@ CARTELLE="${BRUDR_PANNELLI_DATI:-$DEFAULT_DATI}"
 if [ "$(uname -s)" = Darwin ]; then
   DEFAULT_SPF_BASE="$HOME/Library/Application Support/superfile/config.toml"
 else
-  DEFAULT_SPF_BASE="${XDG_CONFIG_HOME:-$HOME/.config}/superfile/config.toml"
+  DEFAULT_SPF_BASE="$CONFIG_HOME/superfile/config.toml"
 fi
 SPF_BASE="${BRUDR_SPF_BASE:-$DEFAULT_SPF_BASE}"
 PROVA="${BRUDR_PANNELLO_PROVA:-}"
@@ -254,7 +256,14 @@ avvia() {
     hunk) hunk_segue ;;
     quota)
       # quota-brs is quota-axi --tui with the user's Claude profiles in his order.
-      if command -v quota-brs >/dev/null 2>&1; then esegui quota-brs --tui; else esegui quota-axi --tui; fi ;;
+      if command -v quota-brs >/dev/null 2>&1; then
+        esegui quota-brs --tui
+      elif [ -n "$PROVA" ] || command -v quota-axi >/dev/null 2>&1; then
+        esegui quota-axi --tui
+      else
+        printf 'Quota richiede quota-brs o quota-axi nel PATH.\n' >&2
+        return 127
+      fi ;;
     # The index is read again when a source changed: Esc in fzf ends brudr-tasti,
     # the loop below starts it again with the new keys.
     tasti) esegui brudr-tasti ;;
