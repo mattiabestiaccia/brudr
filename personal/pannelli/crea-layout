@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""crea-layout: the brudr-pannelli layout, made from a copy of herdr-transparent.
+"""crea-layout: the brudr-pannelli layout, made from a copy of herdr-transparent,
+and optionally brudr-verticale, the same layout with its two bars as columns.
 
-Usage: crea-layout <herdr-transparent.json> <brudr-pannelli.json>
+Usage: crea-layout <herdr-transparent.json> <brudr-pannelli.json> [<brudr-verticale.json>]
 
 Same window as the source (look, transparency, sidebar, status), with two changes:
 - the right panel's stack "panel-body": six named terminal blocks, one native
@@ -16,6 +17,15 @@ Same window as the source (look, transparency, sidebar, status), with two change
 - the tab bar block "tabs" runs the `pannelli` mod instead of `tabs`, putting
   the side panel buttons in place of Files and Changes.
 The ids "files" and "changes" stay. The source file is only read.
+
+brudr-verticale ("brudr verticale") is brudr-pannelli with the tab bar and the status bar
+moved out of the "work" column: the tab bar as a column of the root row right after the
+sidebar ("barra-schede", mod pannelli with props.verticale, 200 px, a 44 px rail under 120 px),
+the status bar into the sidebar, as a block ("sidebar-stato", mod stato-laterale) just above
+its footer (Settings, Add machine: the shipped workspace-chrome mod, which stays as it is):
+sidebar (with the status at the bottom) | tabs and panels | work.
+The pannelli mod stays in exactly one block: it also keeps the panels' terminals. The panel
+column and its stack keep their ids, so the mod's keeper and repairs work unchanged.
 """
 import copy
 import json
@@ -81,6 +91,50 @@ def sostituisci(n, nuovo):
     return trovati
 
 
+TITOLO_VERTICALE = "brudr verticale"
+BARRA_SCHEDE = "barra-schede"  # BARRA in mods/pannelli/blocchi.js
+STATO = "sidebar-stato"
+STATO_PX = 122  # four rows of 28 px (machine, branch, agents, commands), padding and a border
+
+
+def togli(n, id_):
+    """Takes the node with this id out of the tree; returns it, or None."""
+    for i, c in enumerate(n.get("children", [])):
+        if c.get("id") == id_:
+            return n["children"].pop(i)
+        f = togli(c, id_)
+        if f is not None:
+            return f
+    return None
+
+
+def verticale(pannelli):
+    """brudr-verticale from the tree crea() made."""
+    d = copy.deepcopy(pannelli)
+    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status")):
+        trovati = [n for n in nodi(d) if n.get("id") == id_]
+        if len(trovati) != 1 or (trovati[0].get("content") or {}).get("mod") != mod:
+            raise ValueError(f"the source must have exactly one block {id_} with mod {mod}")
+    figli = d.get("children", [])
+    sidebar = [i for i, c in enumerate(figli) if c.get("id") == "sidebar"]
+    if d.get("type") != "row" or len(sidebar) != 1:
+        raise ValueError("the source must be a row with the sidebar among its children")
+    lati = figli[sidebar[0]].get("children", [])
+    piede = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-footer"]
+    if figli[sidebar[0]].get("type") != "column" or len(piede) != 1:
+        raise ValueError("the sidebar must be a column with its footer (id sidebar-footer)")
+    togli(d, "tabs")
+    togli(d, "status")
+    stato = {"id": STATO, "type": "block", "size": {"px": STATO_PX}, "content": {"mod": "stato-laterale"}}
+    schede = {"id": BARRA_SCHEDE, "type": "block", "size": {"px": 200}, "min": 44, "max": 360,
+              "window_drag": True, "background": "chrome",
+              "content": {"mod": "pannelli", "props": {"verticale": True}}}
+    lati.insert(piede[0], stato)
+    figli.insert(sidebar[0] + 1, schede)
+    d["title"] = TITOLO_VERTICALE
+    return d
+
+
 def crea(sorgente):
     d = copy.deepcopy(sorgente)
     if sostituisci(d, stack()) != 1:
@@ -98,17 +152,24 @@ def crea(sorgente):
     return d
 
 
+def scrivi(d, percorso):
+    tmp = percorso + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, percorso)
+
+
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) not in (3, 4):
         sys.stderr.write(__doc__)
         return 64
     with open(argv[1], encoding="utf-8") as f:
         d = crea(json.load(f))
-    tmp = argv[2] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    os.replace(tmp, argv[2])
+    v = verticale(d) if len(argv) == 4 else None  # both made before either is written
+    scrivi(d, argv[2])
+    if v is not None:
+        scrivi(v, argv[3])
     return 0
 
 

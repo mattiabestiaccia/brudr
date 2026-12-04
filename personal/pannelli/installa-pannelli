@@ -52,13 +52,15 @@ for prog in brudr-pannello brudr-tasti spf-apri; do
 done
 ln -sfn "$bin_dir/brudr-pannello" "$pannelli_cfg/bin/nvim"
 
-# Copy personal mods.
-for mod in pannelli nuova-scheda revisioni; do
+# Copy personal mods before the layouts that use them: a layout whose mod is missing leaves
+# the Ctrl+Shift+L cycle, and at start brudr falls back to main.
+for mod in pannelli nuova-scheda revisioni stato-laterale; do
     rm -rf "$app_home/mods/$mod"
     cp -R "$here/mods/$mod" "$app_home/mods/$mod"
 done
 
-# Prepare herdr-transparent.json (blurred 0.65 as on the Mac reference) and brudr-pannelli.json.
+# Prepare herdr-transparent.json (blurred 0.65 as on the Mac reference), brudr-pannelli.json
+# and brudr-verticale.json (the same layout with its two bars as columns on the left).
 if [[ ! -f $app_home/layouts/herdr-transparent.json || $force_look == 1 ]]; then
     python3 - "$repo/personal/transparency/herdr-transparent.json" "$app_home/layouts/herdr-transparent.json" <<'PY'
 import json, sys
@@ -70,7 +72,8 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 fi
-python3 -B "$here/crea-layout" "$app_home/layouts/herdr-transparent.json" "$app_home/layouts/brudr-pannelli.json"
+python3 -B "$here/crea-layout" "$app_home/layouts/herdr-transparent.json" "$app_home/layouts/brudr-pannelli.json" \
+    "$app_home/layouts/brudr-verticale.json"
 
 # Copy hand keylists and platform defaults for Tasti.
 cp "$here"/tasti/*.json "$app_home/data/pannelli/tasti/"

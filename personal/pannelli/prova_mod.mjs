@@ -1,7 +1,10 @@
 // prova_mod.mjs: runs the pannelli mod against a fake brudr and a fake core.
 //
-// Usage: node personal/pannelli/prova_mod.mjs <mod folder> <brudr-pannelli.json>
+// Usage: node personal/pannelli/prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json>]
 // Prints one JSON object: for each scenario, what the window shows at the end.
+// "alberoOrizzontale" is the tab bar the mod draws in brudr-pannelli, call by call
+// (test-dati/albero-orizzontale.json keeps it as drawn before the vertical bar existed);
+// with the vertical layout, "verticale" runs the same mod as the bar of brudr-verticale.
 //
 // The fake brudr does what src/window.rs does with a layout, in the parts the
 // mod meets: terminal_ended drops an ended block from the layout in memory;
@@ -15,13 +18,14 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [modDir, layoutFile] = process.argv.slice(2);
+const [modDir, layoutFile, verticaleFile] = process.argv.slice(2);
 if (!modDir || !layoutFile) {
-  console.error("usage: node prova_mod.mjs <mod folder> <brudr-pannelli.json>");
+  console.error("usage: node prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json>]");
   process.exit(64);
 }
 
-const APP = "/app", NOME = "brudr-pannelli", LAYOUT = `${APP}/layouts/${NOME}.json`;
+const APP = "/app", NOME = "brudr-pannelli";
+const percorso = (nome) => `${APP}/layouts/${nome}.json`;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 function trova(n, id) {
   if (!n || typeof n !== "object") return null;
@@ -35,8 +39,10 @@ function trova(n, id) {
 const nodi = (n) => [n, ...(n.children ?? []).flatMap(nodi)];
 
 class Brudr {
-  constructor(testo) {
-    this.file = new Map([[LAYOUT, testo]]);
+  constructor(testo, nome = NOME) {
+    this.nome = nome; // the active layout (shared key "layout")
+    this.layout = percorso(nome);
+    this.file = new Map([[this.layout, testo]]);
     this.core = new Map();
     this.chiamateCore = [];
     this.n = 0;
@@ -47,10 +53,16 @@ class Brudr {
     this.cadenze = []; // timer.every callbacks: the scenarios run them by hand
     this.eventi = [];
     this.condivisi = new Map(); // the mods' shared keys
+    this.comandi = []; // every run(name, args)
     this.elencoRevisioni = []; // what pr-revisione-ai elenco answers
     this.fileChrome = null;
     this.chrome = null;
     this.scritto = "";
+    this.spazi = null; // spaces(): null keeps the one space with one tab
+    this.finestra = null; // window(): null keeps the Mac without buttons
+    this.props = null; // the block's props
+    this.agenti = []; // agents()
+    this.tasti = []; // keys()
     this.carica();
   }
 
@@ -86,7 +98,7 @@ class Brudr {
     return out;
   }
   carica() {
-    const testo = this.file.get(LAYOUT);
+    const testo = this.file.get(this.layout);
     const n = JSON.parse(testo);
     const clic = this.chrome ? Brudr.tra(this.fileChrome, this.chrome) : {};
     this.scritto = testo;
@@ -97,14 +109,14 @@ class Brudr {
   salva() {
     const modificato = Brudr.senzaClic(this.fileChrome, this.chrome);
     if (JSON.stringify(modificato) === JSON.stringify(this.fileChrome)) return;
-    if (this.scritto && this.file.get(LAYOUT) !== this.scritto) return; // theirs wins
+    if (this.scritto && this.file.get(this.layout) !== this.scritto) return; // theirs wins
     const testo = JSON.stringify(modificato, null, 2) + "\n";
-    this.file.set(LAYOUT, testo);
+    this.file.set(this.layout, testo);
     this.scritto = testo;
     this.fileChrome = modificato;
   }
   controllaFile() {
-    const testo = this.file.get(LAYOUT);
+    const testo = this.file.get(this.layout);
     if (testo === this.scritto) return;
     const n = JSON.parse(testo);
     const clic = Brudr.tra(this.fileChrome, this.chrome);
@@ -138,7 +150,11 @@ class Brudr {
     } else if (nome === "layout.switch") {
       this.salva();
       this.carica();
+    } else if (nome === "layout.resize") {
+      const n = trova(this.chrome, a.id);
+      if (n && a.px != null) n.size = { px: a.px };
     }
+    this.comandi.push([nome, a]);
     return null;
   }
 
@@ -196,22 +212,29 @@ const scrivi = (rel, testo) => {
 };
 for (const f of fs.readdirSync(modDir)) if (f.endsWith(".js")) scrivi(`mod/${f}`, fs.readFileSync(path.join(modDir, f)));
 scrivi("mod/package.json", '{"type":"module"}');
+// The status rows of brudr-verticale's sidebar, beside the pannelli mod.
+const statoDir = path.join(modDir, "..", "stato-laterale");
+if (verticaleFile) {
+  scrivi("stato/main.js", fs.readFileSync(path.join(statoDir, "main.js")));
+  scrivi("stato/package.json", '{"type":"module"}');
+}
 const pacchetto = (nome, corpo) => {
   scrivi(`node_modules/${nome}/package.json`, JSON.stringify({ name: nome, type: "module", main: "index.js" }));
   scrivi(`node_modules/${nome}/index.js`, corpo);
 };
 pacchetto("gpui-kit", `
 export class View {}
-export const div = () => globalThis.ELEMENTO();
-export const svg = () => globalThis.ELEMENTO();
-export const image = () => globalThis.ELEMENTO();`);
+export const div = () => globalThis.ELEMENTO("div");
+export const svg = (p) => globalThis.ELEMENTO("svg", p);
+export const image = (p) => globalThis.ELEMENTO("image", p);`);
 pacchetto("gpui-base", `
-export const h_flex = () => globalThis.ELEMENTO();
+export const h_flex = () => globalThis.ELEMENTO("h_flex");
+export const v_flex = () => globalThis.ELEMENTO("v_flex");
 export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };`);
 pacchetto("herdr", `
 const b = () => globalThis.BRUDR;
 const clone = (x) => JSON.parse(JSON.stringify(x));
-export const spaces = () => [{ id: "sp1", active: true, folder: "/progetto", machine: null, tabs: [{ id: "tb1", name: "tb1", active: true }] }];
+export const spaces = () => clone(b().spazi ?? [{ id: "sp1", active: true, folder: "/progetto", machine: null, tabs: [{ id: "tb1", name: "tb1", active: true }] }]);
 export const panes = () => [];
 export const focused = () => null;
 export const terminals = () => clone([...b().core.values()]);
@@ -230,10 +253,13 @@ export const writeTextFile = async (p, testo, atteso) => {
   return null;
 };
 export const watchFolder = () => Promise.reject(new Error("no watch in the fake brudr")); // the mod falls back to its timer
-export const shared = (k) => (k === "layout" ? "${NOME}" : b().condivisi.get(k) ?? null);
+export const shared = (k) => (k === "layout" ? b().nome : b().condivisi.get(k) ?? null);
 export const notify = (n) => { b().avvisi.push(n.body); return null; };
 export const openOverlay = () => null;
-export const window = () => ({ platform: "macos", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true });
+export const window = () => clone(b().finestra ?? { platform: "macos", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true });
+export const props = () => clone(b().props);
+export const agents = () => clone(b().agenti ?? []);
+export const keys = () => clone(b().tasti ?? []);
 export const settings = () => ({ zoom: 1 });
 // No mod command arrives in these scenarios: nextCommand rejects, as when the app shuts down.
 export const nextCommand = () => Promise.reject(new Error("herdr-app is shutting down"));
@@ -241,22 +267,44 @@ export const setShared = (k, v) => { b().condivisi.set(k, clone(v)); return null
 globalThis.MEMORIA = new Map(); // localStorage, new for each scenario
 globalThis.localStorage = { getItem: (k) => MEMORIA.get(k) ?? null, setItem: (k, v) => MEMORIA.set(k, String(v)) };
 
-globalThis.ELEMENTO = () => {
-  const e = { id: null, click: null, figli: [] };
+// An element records what the mod asks of it, in order: its kind (and the svg's or
+// image's path), every style call with its arguments (a function as "f", a hover's style
+// drawn on an element of its own), its children. forma() gives that record as plain data.
+globalThis.ELEMENTO = (tipo = "div", arg = null) => {
+  const e = { tipo, arg, id: null, click: null, wheel: null, figli: [], chiamate: [] };
   const p = new Proxy(e, {
     get(t, k) {
       if (k === "_e") return t;
-      if (k === "id") return (x) => ((t.id = x), p);
-      if (k === "on_click") return (f) => ((t.click = f), p);
-      if (k === "child") return (c) => (t.figli.push(c), p);
-      if (k === "children") return (cs) => (t.figli.push(...cs), p);
+      if (k === "id") return (x) => ((t.id = x), t.chiamate.push(["id", x]), p);
+      if (k === "on_click") return (f) => ((t.click = f), t.chiamate.push(["on_click", "f"]), p);
+      if (k === "on_scroll_wheel") return (f) => ((t.wheel = f), t.chiamate.push(["on_scroll_wheel", "f"]), p);
+      if (k === "child") return (c) => (t.figli.push(c), t.chiamate.push(["child"]), p);
+      if (k === "children") return (cs) => (t.figli.push(...cs), t.chiamate.push(["children", cs.length]), p);
       if (k === "when") return (c, f) => (c ? f(p) : p);
-      return () => p;
+      // brudr refuses anything but text (herdr-app check: "tooltip(text) expects a string").
+      if (k === "tooltip") return (x) => {
+        if (typeof x !== "string") globalThis.BRUDR?.falliti.push(`tooltip(${JSON.stringify(x) ?? "undefined"}) on ${t.id ?? t.tipo}`);
+        t.chiamate.push(["tooltip", x]);
+        return p;
+      };
+      if (k === "hover") return (f) => {
+        const s = globalThis.ELEMENTO("stile");
+        f(s);
+        t.chiamate.push(["hover", forma(s)]);
+        return p;
+      };
+      return (...a) => (t.chiamate.push([k, ...a.map((x) => (typeof x === "function" ? "f" : x?._e ? forma(x) : x))]), p);
     },
   });
   return p;
 };
+function forma(x) {
+  const t = x?._e;
+  if (!t) return x ?? null;
+  return { tipo: t.tipo, arg: t.arg, chiamate: t.chiamate, figli: t.figli.map(forma) };
+}
 const { default: Pannelli } = await import(pathToFileURL(path.join(tmp, "mod", "main.js")).href);
+const StatoLaterale = verticaleFile ? (await import(pathToFileURL(path.join(tmp, "stato", "main.js")).href)).default : null;
 
 function cx(b) {
   const c = {
@@ -315,7 +363,7 @@ async function clic(b, v, child) {
 
 function esito(b) {
   const body = trova(b.chrome, "panel-body"), panel = trova(b.chrome, "panel");
-  const suDisco = trova(JSON.parse(b.file.get(LAYOUT)), "panel-body");
+  const suDisco = trova(JSON.parse(b.file.get(b.layout)), "panel-body");
   return {
     falliti: b.falliti,
     avvisi: b.avvisi,
@@ -545,8 +593,172 @@ async function pallino() {
   return out;
 }
 
+// Three tabs of one space: the default name, one working, one waiting.
+const SPAZI = [{ id: "sp1", active: true, folder: "/progetto", machine: null, branch: "main", tabs: [
+  { id: "tb1", name: "tb1", active: true },
+  { id: "tb2", name: "lavoro", status: "working" },
+  { id: "tb3", name: "un nome di scheda molto lungo", status: "blocked" }] }];
+const LINUX = { platform: "linux", titlebar: "none", buttons: true, maximized: false, fullscreen: false, active: true };
+
+// The horizontal bar of brudr-pannelli, call by call: on the Mac with one tab and the panel
+// closed; on Linux (window buttons) with three tabs, Neovim shown and an error message.
+async function alberoOrizzontale() {
+  globalThis.MEMORIA = new Map();
+  const b = new Brudr(fs.readFileSync(layoutFile, "utf8"));
+  globalThis.BRUDR = b;
+  const v = new Pannelli();
+  v.init(null, cx(b));
+  await quieto(b, v);
+  const mac = forma(b.albero);
+  b.spazi = SPAZI;
+  b.finestra = LINUX;
+  await clic(b, v, "neovim");
+  v.errori.quota = "brudr-quota: prova";
+  await quieto(b, v);
+  return { mac, linux: forma(b.albero), falliti: b.falliti };
+}
+
+// What a drawn element shows: its ids in order, and the arguments of one call of one element.
+const ids = (e) => (e?._e ? [e._e.id, ...e._e.figli.flatMap(ids)].filter(Boolean) : []);
+const chiamata = (e, nome) => e?.chiamate.find((c) => c[0] === nome)?.slice(1) ?? null;
+const svgDi = (e) => e?.figli.map((f) => f?._e).find((f) => f?.tipo === "svg")?.arg ?? null;
+// The icons that could be drawn at a zero size: an svg or image that is a flex item (its parent is
+// h_flex, v_flex or a div with flex()) without flex_none shrinks to its min-content, 0, when its
+// row or column runs out of room, and gpui logs "can't render at a zero size" for it. A parent
+// of fixed size (size(n), as the window buttons and the rail's cells) never runs out of room.
+const flessibile = (t) => (t.tipo === "h_flex" || t.tipo === "v_flex" || t.chiamate.some((c) => c[0] === "flex"))
+  && !t.chiamate.some((c) => c[0] === "size");
+function restringibili(e, padre = null) {
+  const t = e?._e;
+  if (!t) return [];
+  const qui = (t.tipo === "svg" || t.tipo === "image") && padre && flessibile(padre) && !t.chiamate.some((c) => c[0] === "flex_none")
+    ? [`${t.arg} in ${padre.id ?? padre.tipo}`] : [];
+  return [...qui, ...t.figli.flatMap((f) => restringibili(f, t))];
+}
+// The text an element shows (not its tooltips): the strings among its children, all the way down.
+const testi = (e) => (e?._e ? e._e.figli.flatMap((f) => (typeof f === "string" ? [f] : testi(f))) : []);
+
+// The same mod as the bar of brudr-verticale (props.verticale): wide with names, then a rail by
+// its button and by dragging; the keeper puts back an ended panel's block in brudr-verticale.json.
+async function verticale() {
+  globalThis.MEMORIA = new Map();
+  const b = new Brudr(fs.readFileSync(verticaleFile, "utf8"), "brudr-verticale");
+  globalThis.BRUDR = b;
+  b.props = { verticale: true };
+  b.spazi = SPAZI;
+  b.finestra = LINUX;
+  const v = new Pannelli();
+  v.init(null, cx(b));
+  await quieto(b, v);
+  const barra = () => {
+    const e = b.albero._e, lista = trovaElemento(b.albero, "tab-scroll");
+    return {
+      radice: e.tipo,
+      rotella: Boolean(e.wheel), // the horizontal bar's wheel changes tab; here the list scrolls
+      ids: ids(b.albero),
+      larghezza: trova(b.chrome, "barra-schede")?.size?.px ?? null,
+      lista: lista?.tipo ?? null,
+      scorre: Boolean(lista && chiamata(lista, "overflow_y_scrollbar")),
+      suggerimenti: shown().map((c) => chiamata(trovaElemento(b.albero, `tab-${c.id}`), "tooltip")?.[0] ?? null),
+      icone: Object.fromEntries(["files", "neovim", "changes", "revisioni", "quota", "tasti", "privato", "browser"]
+        .map((c) => [c, svgDi(trovaElemento(b.albero, `pannello-${c}`))])),
+      testi: testi(b.albero),
+      restringibili: restringibili(b.albero),
+      falliti: [...b.falliti],
+    };
+  };
+  const shown = () => b.spazi[0].tabs;
+  const premi = async (id) => {
+    const e = trovaElemento(b.albero, id);
+    if (!e?.click) { b.falliti.push(`no element ${id}`); return; }
+    e.click(null, cx(b));
+    await quieto(b, v);
+  };
+  const out = { larga: barra() };
+  await clic(b, v, "neovim");
+  out.neovim = esito(b);
+  await premi("barra-stringi");
+  out.binario = barra();
+  await clic(b, v, "files");
+  out.filesNelBinario = esito(b);
+  await premi("barra-stringi");
+  out.riaperta = barra();
+  // Dragged: under 120 px a rail, from 120 px names again.
+  trova(b.chrome, "barra-schede").size = { px: 100 };
+  await quieto(b, v);
+  out.trascinata = barra();
+  trova(b.chrome, "barra-schede").size = { px: 150 };
+  await quieto(b, v);
+  out.trascinataLarga = barra();
+  // An error: its text at the bottom of the wide bar, a "!" with the text as tooltip on the rail.
+  const errore = () => {
+    const e = trovaElemento(b.albero, "pannelli-errore");
+    return { testo: e ? testi({ _e: e }) : null, suggerimento: chiamata(e, "tooltip")?.[0] ?? null, falliti: [...b.falliti] };
+  };
+  v.errori.quota = "brudr-quota: prova";
+  await quieto(b, v);
+  out.erroreLarga = errore();
+  trova(b.chrome, "barra-schede").size = { px: 44 };
+  await quieto(b, v);
+  out.erroreBinario = errore();
+  delete v.errori.quota;
+  trova(b.chrome, "barra-schede").size = { px: 150 };
+  await quieto(b, v);
+  await premi("barra-stringi"); // the rail, then back to the width it had (150)
+  await premi("barra-stringi");
+  out.tornaA = trova(b.chrome, "barra-schede")?.size?.px ?? null;
+  // The keeper: Neovim's terminal killed while shown, brudr saves; the block comes back.
+  await clic(b, v, "neovim");
+  b.uccidi("brudr-nvim");
+  b.salva();
+  await quieto(b, v);
+  out.custode = { ...esito(b), barreSuDisco: JSON.parse(b.file.get(b.layout)).children.map((c) => c.id) };
+  out.ridimensioni = b.comandi.filter(([n]) => n === "layout.resize");
+  return out;
+}
+
+// The status rows in the sidebar: labels on a wide sidebar, icons with tooltips on its rail.
+async function statoLaterale() {
+  const b = new Brudr(fs.readFileSync(verticaleFile, "utf8"), "brudr-verticale");
+  globalThis.BRUDR = b;
+  b.spazi = SPAZI;
+  b.finestra = LINUX;
+  b.agenti = [{ status: "working" }, { status: "blocked" }, { status: "idle" }];
+  b.tasti = [{ section: "global", action: "app.palette", keys: "ctrl-shift-p" }];
+  const v = new StatoLaterale();
+  let a = null;
+  const vedi = () => {
+    a = v.render();
+    return {
+      radice: a._e.tipo,
+      ids: ids(a),
+      suggerimenti: Object.fromEntries(["stato-macchina", "stato-ramo", "stato-agenti", "palette"]
+        .map((id) => [id, chiamata(trovaElemento(a, id), "tooltip")?.[0] ?? null])),
+      testi: testi(a),
+      icone: ids(a).map((id) => svgDi(trovaElemento(a, id))).filter(Boolean),
+      restringibili: restringibili(a),
+      falliti: [...b.falliti],
+    };
+  };
+  const larga = vedi();
+  trovaElemento(a, "palette").click();
+  trova(b.chrome, "sidebar").size = { px: 44 };
+  const binario = vedi();
+  trova(b.chrome, "sidebar").size = { px: 268 };
+  b.agenti = [];
+  b.tasti = [];
+  b.spazi = [{ ...SPAZI[0], branch: null, machine: "server-1" }];
+  const remoto = vedi();
+  return { larga, binario, remoto, comandi: b.comandi };
+}
+
 const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(false), fileSenzaNeovim: await fileSenzaNeovim(),
   avvioNeovim: await avvioNeovim(),
-  browser: await browser(), vista: await vista(), revisioni: await revisioni(), pallino: await pallino() };
+  browser: await browser(), vista: await vista(), revisioni: await revisioni(), pallino: await pallino(),
+  alberoOrizzontale: await alberoOrizzontale() };
+if (verticaleFile) {
+  out.verticale = await verticale();
+  out.statoLaterale = await statoLaterale();
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify(out, null, 1));
