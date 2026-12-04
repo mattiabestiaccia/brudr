@@ -589,7 +589,9 @@ export default class Pannelli extends View {
     const { t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
       acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova, finestra } = d;
     const binario = stretta(d.larghezza);
-    const freccia = svg(`mods/workspace-chrome/chevron-${binario ? "right" : "left"}.svg`).size(15);
+    // Every icon of this bar is flex_none: a flex item shrinks to its min-content, which is 0 for an
+    // svg, and gpui refuses to draw an svg at a zero size ("can't render at a zero size").
+    const freccia = svg(`mods/workspace-chrome/chevron-${binario ? "right" : "left"}.svg`).size(15).flex_none();
     const toggle = () => button("barra-stringi", freccia, () => this.stringi());
     const testa = binario
       ? finestra(v_flex().id("barra-testa").flex_none().py(6).gap(2).items_center().child(toggle()))
@@ -598,7 +600,7 @@ export default class Pannelli extends View {
       const program = programma(c), name = nome(c, program), mostrato = c.zoomed ? `${name} Z` : name;
       if (binario) {
         // The program's icon, or the name's first letter; the status as a corner badge.
-        const segno = program?.icon ? icona(program, 16) : div().text_size(12).font_semibold().child((name.trim()[0] ?? "?").toUpperCase());
+        const segno = program?.icon ? icona(program, 16).flex_none() : div().text_size(12).font_semibold().child((name.trim()[0] ?? "?").toUpperCase());
         return eventi(colori(segui(div().id(`tab-${c.id}`).relative().size(32).flex_none().flex().items_center().justify_center().rounded(7), i), c), c, i)
           .tooltip(mostrato)
           .child(segno)
@@ -607,13 +609,13 @@ export default class Pannelli extends View {
       }
       return eventi(colori(segui(h_flex().id(`tab-${c.id}`).h(28).flex_none().px(8).gap(7).rounded(7).items_center().text_size(12.8), i), c), c, i)
         .tooltip(mostrato)
-        .when(Boolean(program?.icon), el => el.child(icona(program, 14)))
+        .when(Boolean(program?.icon), el => el.child(icona(program, 14).flex_none()))
         .child(div().flex_1().min_w(0).truncate().child(mostrato))
         .when(c.status === "working", el => el.child(gira(12)))
         .when(attende(c), el => el.child(div().size(6).rounded(3).flex_none().bg(t[c.status])))
-        .when(c.active, el => el.child(chiudi(c)));
+        .when(c.active, el => el.child(chiudi(c).flex_none()));
     };
-    const piu = svg("mods/workspace-chrome/plus.svg").size(14);
+    const piu = svg("mods/workspace-chrome/plus.svg").size(14).flex_none();
     const nuovaScheda = binario
       ? button("tab-new", piu, nuova).tooltip("Nuova scheda")
       : h_flex().id("tab-new").h(28).flex_none().px(9).gap(8).rounded(7).items_center().text_size(12.8).text_color(t.dim)

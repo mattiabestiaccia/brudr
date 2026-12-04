@@ -54,7 +54,7 @@ ln -sfn "$bin_dir/brudr-pannello" "$pannelli_cfg/bin/nvim"
 
 # Copy personal mods before the layouts that use them: a layout whose mod is missing leaves
 # the Ctrl+Shift+L cycle, and at start brudr falls back to main.
-for mod in pannelli nuova-scheda revisioni stato-verticale; do
+for mod in pannelli nuova-scheda revisioni stato-laterale; do
     rm -rf "$app_home/mods/$mod"
     cp -R "$here/mods/$mod" "$app_home/mods/$mod"
 done

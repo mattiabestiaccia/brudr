@@ -25,7 +25,8 @@ MODS = os.path.join(QUI, "mods", "pannelli")
 MOD = os.path.join(MODS, "main.js")
 BLOCCHI = os.path.join(MODS, "blocchi.js")
 PROVA_MOD = os.path.join(QUI, "prova_mod.mjs")
-STATO = os.path.join(QUI, "mods", "stato-verticale", "main.js")
+STATO = os.path.join(QUI, "mods", "stato-laterale", "main.js")
+WORKSPACE_CHROME = os.path.join(REPO, "defaults", "mods", "workspace-chrome", "main.js")
 ALBERO = os.path.join(QUI, "test-dati", "albero-orizzontale.json")
 INSTALLA = os.path.join(QUI, "installa-pannelli")
 TRASPARENTE = os.path.join(REPO, "personal", "transparency", "herdr-transparent.json")
@@ -337,7 +338,8 @@ class Layout(unittest.TestCase):
         return (r, out, src, os.path.join(d, "brudr-verticale.json")) if verticale else (r, out, src)
 
     def test_layout_verticale(self):
-        """brudr-verticale: the two bars as columns left of the work area, one pannelli block."""
+        """brudr-verticale: the tab bar as a column left of the work area, the status in the sidebar
+        just above its footer, one pannelli block."""
         sorgente = json.load(open(TRASPARENTE))
         r, orizzontale, _ = self.crea(sorgente)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -347,15 +349,17 @@ class Layout(unittest.TestCase):
         self.assertEqual(open(out).read(), open(orizzontale).read(), "brudr-pannelli stays the same with or without the vertical one")
         p, v = json.load(open(out)), json.load(open(vert))
         self.assertEqual(v["title"], "brudr verticale")
-        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-stato", "barra-schede", "work"])
-        self.assertNotIn("resizable", v, "the root row stays resizable: both bars are dragged like the sidebar")
-        self.assertEqual(v["children"][0], p["children"][0], "the sidebar as it is")
-        self.assertEqual(v["children"][1], {"id": "barra-stato", "type": "block", "size": {"px": 40}, "min": 40, "max": 220,
-                                            "window_drag": True, "background": "chrome", "content": {"mod": "stato-verticale"}})
-        self.assertEqual(v["children"][2], {"id": "barra-schede", "type": "block", "size": {"px": 200}, "min": 44, "max": 360,
+        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-schede", "work"])
+        self.assertNotIn("resizable", v, "the root row stays resizable: the tab bar is dragged like the sidebar")
+        lato, lato_p = v["children"][0], p["children"][0]
+        self.assertEqual([c["id"] for c in lato["children"]], ["brand", "sidebar-lists", "sidebar-stato", "sidebar-footer"])
+        self.assertEqual(lato["children"][2], {"id": "sidebar-stato", "type": "block", "size": {"px": 122}, "content": {"mod": "stato-laterale"}})
+        self.assertEqual({**lato, "children": [c for c in lato["children"] if c["id"] != "sidebar-stato"]}, lato_p,
+                         "otherwise the sidebar as it is, footer included")
+        self.assertEqual(v["children"][1], {"id": "barra-schede", "type": "block", "size": {"px": 200}, "min": 44, "max": 360,
                                             "window_drag": True, "background": "chrome",
                                             "content": {"mod": "pannelli", "props": {"verticale": True}}})
-        work = v["children"][3]
+        work = v["children"][2]
         self.assertEqual([c["id"] for c in work["children"]], ["work-body"])
         self.assertEqual(work["children"][0], trova(p, "work-body"), "the work area and the panel stack as in brudr-pannelli")
         mods = [n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})]
@@ -364,7 +368,7 @@ class Layout(unittest.TestCase):
         self.assertNotIn("tabs", mods)
         self.assertIsNone(trova(v, "tabs"))
         self.assertIsNone(trova(v, "status"))
-        self.assertFalse(any(n.get("hidden") for n in (v["children"][1], v["children"][2])), "the bars are never hidden")
+        self.assertFalse(any(n.get("hidden") for n in (v["children"][1], lato["children"][2])), "the bars are never hidden")
         sotto = {k: x for k, x in p.items() if k != "children" and k != "title"}
         self.assertEqual({k: x for k, x in v.items() if k != "children" and k != "title"}, sotto, "same look as brudr-pannelli")
 
@@ -468,7 +472,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let n: layout::Node = serde_json::from_str(&std::fs::read_to_string(&args[1]).unwrap()).unwrap();
     let ids: Vec<&str> = n.children().iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(ids, ["sidebar", "barra-stato", "barra-schede", "work"]);
+    assert_eq!(ids, ["sidebar", "barra-schede", "work"]);
+    let lato: Vec<&str> = n.find("sidebar").unwrap().children().iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(lato, ["brand", "sidebar-lists", "sidebar-stato", "sidebar-footer"]);
     assert!(n.resizable(), "the bars are dragged on the root row");
     match n.find("barra-schede").and_then(layout::Node::content) {
         Some(layout::Content::Mod { name, props }) => {
@@ -477,7 +483,7 @@ fn main() {
         }
         other => panic!("barra-schede: {other:?}"),
     }
-    assert!(matches!(n.find("barra-stato").and_then(layout::Node::content), Some(layout::Content::Mod { name, .. }) if name == "stato-verticale"));
+    assert!(matches!(n.find("sidebar-stato").and_then(layout::Node::content), Some(layout::Content::Mod { name, .. }) if name == "stato-laterale"));
     let pannelli = n.walk().into_iter().filter(|x| matches!(x.content(), Some(layout::Content::Mod { name, .. }) if name == "pannelli")).count();
     assert_eq!(pannelli, 1, "one keeper of the panels");
     assert_eq!(n.find("work").unwrap().children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["work-body"]);
@@ -496,7 +502,8 @@ fn main() {
     assert!(std::process::Command::new("node").arg(&args[3]).arg(&args[2]).status().unwrap().success(), "ripara");
     let mended: layout::Node = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
     assert_eq!(mended.find("neovim").and_then(layout::Node::terminal), Some("brudr-nvim"));
-    assert_eq!(mended.children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["sidebar", "barra-stato", "barra-schede", "work"]);
+    assert_eq!(mended.children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["sidebar", "barra-schede", "work"]);
+    assert!(mended.find("sidebar-stato").is_some());
     let mut shown = mended.clone();
     layout_sync::State::between(&saved, &now).apply(&mut shown);
     assert!(shown.select("panel-body", "neovim"));
@@ -653,6 +660,7 @@ class ModPannelli(unittest.TestCase):
         for k in ("larga", "binario", "riaperta", "trascinata", "trascinataLarga"):
             self.assertEqual((v[k]["radice"], v[k]["lista"], v[k]["scorre"], v[k]["rotella"], v[k]["falliti"]),
                              ("v_flex", "v_flex", True, False, []), k)
+            self.assertEqual(v[k]["restringibili"], [], f"{k}: an icon that can shrink to a zero size")
             self.assertEqual([i for i in v[k]["ids"] if i.startswith("pannello-")], pannelli, k)
             self.assertEqual(v[k]["ids"][:5], ["barra-testa", "barra-stringi", "minimize", "maximize", "close-window"],
                              "window buttons and the rail toggle on top")
@@ -682,28 +690,38 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(v["neovim"]["attivo"], "neovim")
         self.assertEqual(v["filesNelBinario"]["attivo"], "files", "the panel buttons work on the rail")
         self.assertEqual(v["custode"]["attivo"], "neovim")
-        self.assertEqual(v["custode"]["barreSuDisco"], ["sidebar", "barra-stato", "barra-schede", "work"],
+        self.assertEqual(v["custode"]["barreSuDisco"], ["sidebar", "barra-schede", "work"],
                          "the keeper mends brudr-verticale.json and keeps the bars where they are")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_stato_verticale(self):
-        """stato-verticale: a 40 px rail with icons, the agents' count, a badge and tooltips; wider, the labels."""
-        s = self.prova(verticale=True)["statoVerticale"]
-        b, l, rem = s["binario"], s["larga"], s["remoto"]
-        self.assertEqual((b["radice"], b["ids"]), ("v_flex", ["stato-macchina", "stato-ramo", "stato-agenti", "stato-bisogno", "palette"]))
-        self.assertEqual(b["testi"], ["3", "!1"])
-        self.assertEqual(b["suggerimenti"], {"stato-macchina": "This computer", "stato-ramo": "main", "stato-agenti": "3 agents · 1 needs you",
-                                             "stato-bisogno": "1 needs you", "palette": "Ctrl+Shift+P  commands"})
-        self.assertEqual(b["icone"], ["mods/workspace-chrome/monitor.svg", "mods/workspace-chrome/branch.svg", "mods/terminals-bar/command.svg"])
-        self.assertEqual(s["comandi"], [["app.palette", {}]])
-        self.assertEqual(l["testi"], ["This computer", "main", "3 agents", "1 needs you", "Ctrl+Shift+P  commands"])
+    def test_stato_laterale(self):
+        """stato-laterale: machine, branch, agents and the palette as rows above the sidebar's
+        footer; on the sidebar's rail icons with tooltips."""
+        s = self.prova(verticale=True)["statoLaterale"]
+        l, b, rem = s["larga"], s["binario"], s["remoto"]
+        for k, x in s.items():
+            if k != "comandi":
+                self.assertEqual((x["radice"], x["restringibili"], x["falliti"]), ("v_flex", [], []), k)
+        self.assertEqual(l["ids"], ["stato-macchina", "stato-ramo", "stato-agenti", "palette"], "the palette last, just above Settings")
+        self.assertEqual(l["testi"], ["This computer", "main", "3 agents · 1 needs you", "Commands", "Ctrl+Shift+P"])
         self.assertEqual(set(l["suggerimenti"].values()), {None})
-        self.assertEqual((rem["ids"], rem["testi"]), (["stato-macchina", "stato-agenti", "palette"], ["server-1", "0 agents", "Ctrl+Shift+P  commands"]))
-        self.assertEqual(rem["icone"], ["mods/workspace-chrome/server.svg"])
-        # The same data and palette hint as Herdr's workspace-status.
-        spedita = open(os.path.join(REPO, "defaults", "mods", "workspace-status", "main.js")).read()
+        self.assertEqual(l["icone"], ["mods/workspace-chrome/monitor.svg", "mods/workspace-chrome/branch.svg", "mods/terminals-bar/command.svg"])
+        self.assertEqual(s["comandi"], [["app.palette", {}]])
+        self.assertEqual((b["ids"], b["testi"]), (l["ids"], []), "the rail: icons only")
+        self.assertEqual(b["suggerimenti"], {"stato-macchina": "This computer", "stato-ramo": "main",
+                                             "stato-agenti": "3 agents · 1 needs you", "palette": "Ctrl+Shift+P  commands"})
+        self.assertEqual((rem["ids"], rem["testi"]), (["stato-macchina", "stato-agenti", "palette"], ["server-1", "0 agents", "Commands"]))
+        self.assertEqual(rem["icone"], ["mods/workspace-chrome/server.svg", "mods/terminals-bar/command.svg"])
+        # The same data and palette hint as Herdr's workspace-status, the same rail as the sidebar's.
+        with open(os.path.join(REPO, "defaults", "mods", "workspace-status", "main.js")) as f:
+            spedita = f.read()
         hint = re.search(r"\n  hint\(t\) \{\n(.*?)\n  \}\n", spedita, re.S).group(1)
-        self.assertIn(hint, open(STATO).read())
+        with open(STATO) as f:
+            mod = f.read()
+        self.assertIn(hint, mod)
+        with open(WORKSPACE_CHROME) as f:
+            self.assertIn('?.size?.px ?? Infinity) < 160', f.read())
+        self.assertIn('const SIDEBAR = "sidebar", RAIL = 160;', mod)
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_icone_e_barre_uguali_in_mod_e_crea_layout(self):
@@ -723,17 +741,16 @@ class ModPannelli(unittest.TestCase):
             self.assertTrue(os.path.isfile(sorgente), f"{child}: {sorgente}")
         r = subprocess.run([sys.executable, "-B", "-c", "import runpy, json; c = runpy.run_path(%r);"
                             "v = c['verticale'](c['crea'](json.load(open(%r))));"
-                            "print(json.dumps([v['children'][1], v['children'][2]]))" % (CREA, TRASPARENTE)],
+                            "print(json.dumps(v['children'][1]))" % (CREA, TRASPARENTE)],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        stato, schede = json.loads(r.stdout)
+        schede = json.loads(r.stdout)
         self.assertEqual(schede["id"], m["BARRA"])
         self.assertEqual((schede["size"]["px"], schede["min"]), (m["LARGA"], m["BINARIO"]))
         self.assertLess(m["BINARIO"], m["SOGLIA"])
-        self.assertIn('const BARRA = "%s", SOGLIA = %d;' % (stato["id"], m["SOGLIA"]), open(STATO).read())
 
     def test_installa_anche_il_layout_verticale(self):
-        """installa-pannelli copies stato-verticale before writing the layouts that use it."""
+        """installa-pannelli copies stato-laterale before writing the layouts that use it."""
         d = tempfile.mkdtemp(prefix="pannelli-installa-")
         self.addCleanup(shutil.rmtree, d, True)
         casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
@@ -742,17 +759,17 @@ class ModPannelli(unittest.TestCase):
         env.pop("HERDR_APP_HOME", None)
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        for mod in ("pannelli", "stato-verticale"):
+        for mod in ("pannelli", "stato-laterale"):
             self.assertTrue(os.path.isfile(os.path.join(app, "mods", mod, "main.js")), mod)
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "globo.svg")))
         v = json.load(open(os.path.join(app, "layouts", "brudr-verticale.json")))
-        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-stato", "barra-schede", "work"])
+        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-schede", "work"])
         usate = {n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})}
         mancanti = [m for m in usate if not os.path.isdir(os.path.join(app, "mods", m))
                     and not os.path.isdir(os.path.join(REPO, "defaults", "mods", m))]
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
         testo = open(INSTALLA).read()
-        self.assertLess(testo.index("stato-verticale; do"), testo.index('"$here/crea-layout"'), "mods before layouts")
+        self.assertLess(testo.index("stato-laterale; do"), testo.index('"$here/crea-layout"'), "mods before layouts")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):

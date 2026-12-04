@@ -40,7 +40,7 @@ Percorsi installati:
 - `~/.local/share/brudr/` — binario `herdr-app`, wrapper, icona `brudr.svg` e `VERSION` (senza `herdr-app.svg` per impedire auto-aggiornamenti upstream).
 - `~/.local/bin/brudr` — comando CLI e launcher che imposta `HERDR_APP_ID=brudr` e `HERDR_APP_HOME=${XDG_CONFIG_HOME:-~/.config}/brudr` (rispettando un eventuale `HERDR_APP_HOME` esplicito passato dall'ambiente per i profili di prova).
 - `${XDG_DATA_HOME:-~/.local/share}/applications/brudr.desktop` — voce **brudr** per il launcher grafico con `StartupWMClass=brudr` e `Icon=brudr`.
-- `${XDG_CONFIG_HOME:-~/.config}/brudr/` — `settings.json`, `keys.json`, `mods/`, `layouts/herdr-transparent.json`, `layouts/brudr-pannelli.json`, `layouts/brudr-verticale.json` (le barre delle schede e di stato come colonne a sinistra, vedi `personal/pannelli/README.md`) e `data/pannelli/tasti/`.
+- `${XDG_CONFIG_HOME:-~/.config}/brudr/` — `settings.json`, `keys.json`, `mods/`, `layouts/herdr-transparent.json`, `layouts/brudr-pannelli.json`, `layouts/brudr-verticale.json` (la barra delle schede come colonna a sinistra, lo stato nella barra laterale sopra Settings, vedi `personal/pannelli/README.md`) e `data/pannelli/tasti/`.
 - `${XDG_CONFIG_HOME:-~/.config}/brudr-pannelli/` — `bin/nvim` (collegamento a `~/.local/bin/brudr-pannello` per il Neovim senza tracce) e `tmp/` (`0700`).
 
 ## 3. Regola Hyprland per trasparenza, blur e appunti

@@ -212,8 +212,8 @@ const scrivi = (rel, testo) => {
 };
 for (const f of fs.readdirSync(modDir)) if (f.endsWith(".js")) scrivi(`mod/${f}`, fs.readFileSync(path.join(modDir, f)));
 scrivi("mod/package.json", '{"type":"module"}');
-// The status column of brudr-verticale, beside the pannelli mod.
-const statoDir = path.join(modDir, "..", "stato-verticale");
+// The status rows of brudr-verticale's sidebar, beside the pannelli mod.
+const statoDir = path.join(modDir, "..", "stato-laterale");
 if (verticaleFile) {
   scrivi("stato/main.js", fs.readFileSync(path.join(statoDir, "main.js")));
   scrivi("stato/package.json", '{"type":"module"}');
@@ -304,7 +304,7 @@ function forma(x) {
   return { tipo: t.tipo, arg: t.arg, chiamate: t.chiamate, figli: t.figli.map(forma) };
 }
 const { default: Pannelli } = await import(pathToFileURL(path.join(tmp, "mod", "main.js")).href);
-const StatoVerticale = verticaleFile ? (await import(pathToFileURL(path.join(tmp, "stato", "main.js")).href)).default : null;
+const StatoLaterale = verticaleFile ? (await import(pathToFileURL(path.join(tmp, "stato", "main.js")).href)).default : null;
 
 function cx(b) {
   const c = {
@@ -622,6 +622,19 @@ async function alberoOrizzontale() {
 const ids = (e) => (e?._e ? [e._e.id, ...e._e.figli.flatMap(ids)].filter(Boolean) : []);
 const chiamata = (e, nome) => e?.chiamate.find((c) => c[0] === nome)?.slice(1) ?? null;
 const svgDi = (e) => e?.figli.map((f) => f?._e).find((f) => f?.tipo === "svg")?.arg ?? null;
+// The icons that could be drawn at a zero size: an svg or image that is a flex item (its parent is
+// h_flex, v_flex or a div with flex()) without flex_none shrinks to its min-content, 0, when its
+// row or column runs out of room, and gpui logs "can't render at a zero size" for it. A parent
+// of fixed size (size(n), as the window buttons and the rail's cells) never runs out of room.
+const flessibile = (t) => (t.tipo === "h_flex" || t.tipo === "v_flex" || t.chiamate.some((c) => c[0] === "flex"))
+  && !t.chiamate.some((c) => c[0] === "size");
+function restringibili(e, padre = null) {
+  const t = e?._e;
+  if (!t) return [];
+  const qui = (t.tipo === "svg" || t.tipo === "image") && padre && flessibile(padre) && !t.chiamate.some((c) => c[0] === "flex_none")
+    ? [`${t.arg} in ${padre.id ?? padre.tipo}`] : [];
+  return [...qui, ...t.figli.flatMap((f) => restringibili(f, t))];
+}
 // The text an element shows (not its tooltips): the strings among its children, all the way down.
 const testi = (e) => (e?._e ? e._e.figli.flatMap((f) => (typeof f === "string" ? [f] : testi(f))) : []);
 
@@ -650,6 +663,7 @@ async function verticale() {
       icone: Object.fromEntries(["files", "neovim", "changes", "revisioni", "quota", "tasti", "privato", "browser"]
         .map((c) => [c, svgDi(trovaElemento(b.albero, `pannello-${c}`))])),
       testi: testi(b.albero),
+      restringibili: restringibili(b.albero),
       falliti: [...b.falliti],
     };
   };
@@ -703,35 +717,39 @@ async function verticale() {
   return out;
 }
 
-// The status column: a 40 px rail of icons with tooltips, dragged wide it shows the labels.
-async function statoVerticale() {
+// The status rows in the sidebar: labels on a wide sidebar, icons with tooltips on its rail.
+async function statoLaterale() {
   const b = new Brudr(fs.readFileSync(verticaleFile, "utf8"), "brudr-verticale");
   globalThis.BRUDR = b;
   b.spazi = SPAZI;
   b.finestra = LINUX;
   b.agenti = [{ status: "working" }, { status: "blocked" }, { status: "idle" }];
   b.tasti = [{ section: "global", action: "app.palette", keys: "ctrl-shift-p" }];
-  const v = new StatoVerticale();
+  const v = new StatoLaterale();
   let a = null;
   const vedi = () => {
     a = v.render();
     return {
       radice: a._e.tipo,
       ids: ids(a),
-      suggerimenti: Object.fromEntries(["stato-macchina", "stato-ramo", "stato-agenti", "stato-bisogno", "palette"]
+      suggerimenti: Object.fromEntries(["stato-macchina", "stato-ramo", "stato-agenti", "palette"]
         .map((id) => [id, chiamata(trovaElemento(a, id), "tooltip")?.[0] ?? null])),
       testi: testi(a),
       icone: ids(a).map((id) => svgDi(trovaElemento(a, id))).filter(Boolean),
+      restringibili: restringibili(a),
+      falliti: [...b.falliti],
     };
   };
-  const binario = vedi();
-  trovaElemento(a, "palette").click();
-  trova(b.chrome, "barra-stato").size = { px: 160 };
   const larga = vedi();
+  trovaElemento(a, "palette").click();
+  trova(b.chrome, "sidebar").size = { px: 44 };
+  const binario = vedi();
+  trova(b.chrome, "sidebar").size = { px: 268 };
   b.agenti = [];
+  b.tasti = [];
   b.spazi = [{ ...SPAZI[0], branch: null, machine: "server-1" }];
   const remoto = vedi();
-  return { binario, larga, remoto, comandi: b.comandi };
+  return { larga, binario, remoto, comandi: b.comandi };
 }
 
 const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(false), fileSenzaNeovim: await fileSenzaNeovim(),
@@ -740,7 +758,7 @@ const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(fal
   alberoOrizzontale: await alberoOrizzontale() };
 if (verticaleFile) {
   out.verticale = await verticale();
-  out.statoVerticale = await statoVerticale();
+  out.statoLaterale = await statoLaterale();
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify(out, null, 1));
