@@ -1,0 +1,110 @@
+{
+ "mac": {"tipo": "h_flex", "arg": null, "chiamate": [["size_full"], ["min_w", 0], ["px", 10], ["pl", 10], ["gap", 3], ["items_center"], ["bg", "chrome"], ["border_b", 1], ["border_color", "border"], ["on_mouse_up", "left", "f"], ["on_scroll_wheel", "f"], ["child"], ["child"], ["children", 8]], "figli": [
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-scroll"], ["flex_1"], ["min_w", 0], ["h_full"], ["items_center"], ["gap", 3], ["overflow_x_scrollbar"], ["track_scroll", {}], ["on_size_change", "f"], ["children", 1]], "figli": [
+     {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-tb1"], ["h", 29], ["px", 10], ["gap", 7], ["rounded", 7], ["items_center"], ["flex_none"], ["text_size", 12.8], ["on_size_change", "f"], ["border", 1], ["border_color", "border"], ["bg", "raised"], ["text_color", "foreground"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_mouse_up", "left", "f"], ["on_mouse_down", "right", "f"], ["child"], ["child"]], "figli": [
+       {"tipo": "div", "arg": null, "chiamate": [["max_w", 170], ["truncate"], ["child"]], "figli": [
+         "Terminal"
+       ]},
+       {"tipo": "div", "arg": null, "chiamate": [["id", "close-tb1"], ["text_color", "dim"], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+         {"tipo": "svg", "arg": "mods/pane/close.svg", "chiamate": [["size", 12]], "figli": []}
+       ]}
+     ]}
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "tab-new"], ["size", 26], ["flex_none"], ["flex"], ["items_center"], ["justify_center"], ["rounded", 6], ["text_color", "dim"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"], ["text_color", "foreground"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "+"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-files"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Superfile",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "dim"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-neovim"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Neovim",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "dim"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-changes"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Hunk"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-revisioni"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Revisioni"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-quota"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Quota"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-tasti"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Tasti"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-privato"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Private",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "dim"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-browser"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Browser"
+   ]}
+ ]},
+ "linux": {"tipo": "h_flex", "arg": null, "chiamate": [["size_full"], ["min_w", 0], ["px", 10], ["pl", 10], ["gap", 3], ["items_center"], ["bg", "chrome"], ["border_b", 1], ["border_color", "border"], ["on_mouse_up", "left", "f"], ["on_scroll_wheel", "f"], ["child"], ["child"], ["child"], ["children", 8], ["child"], ["child"], ["child"]], "figli": [
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-scroll"], ["flex_1"], ["min_w", 0], ["h_full"], ["items_center"], ["gap", 3], ["overflow_x_scrollbar"], ["track_scroll", {}], ["on_size_change", "f"], ["children", 3]], "figli": [
+     {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-tb1"], ["h", 29], ["px", 10], ["gap", 7], ["rounded", 7], ["items_center"], ["flex_none"], ["text_size", 12.8], ["on_size_change", "f"], ["border", 1], ["border_color", "border"], ["bg", "raised"], ["text_color", "foreground"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_mouse_up", "left", "f"], ["on_mouse_down", "right", "f"], ["child"], ["child"]], "figli": [
+       {"tipo": "div", "arg": null, "chiamate": [["max_w", 170], ["truncate"], ["child"]], "figli": [
+         "Terminal"
+       ]},
+       {"tipo": "div", "arg": null, "chiamate": [["id", "close-tb1"], ["text_color", "dim"], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+         {"tipo": "svg", "arg": "mods/pane/close.svg", "chiamate": [["size", 12]], "figli": []}
+       ]}
+     ]},
+     {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-tb2"], ["h", 29], ["px", 10], ["gap", 7], ["rounded", 7], ["items_center"], ["flex_none"], ["text_size", 12.8], ["border", 1], ["border_color", "chrome"], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_mouse_up", "left", "f"], ["on_mouse_down", "right", "f"], ["child"], ["child"]], "figli": [
+       {"tipo": "div", "arg": null, "chiamate": [["max_w", 170], ["truncate"], ["child"]], "figli": [
+         "lavoro"
+       ]},
+       {"tipo": "svg", "arg": "mods/workspace-chrome/spinner.svg", "chiamate": [["size", 12], ["flex_none"], ["text_color", "working"], ["spin", 900]], "figli": []}
+     ]},
+     {"tipo": "h_flex", "arg": null, "chiamate": [["id", "tab-tb3"], ["h", 29], ["px", 10], ["gap", 7], ["rounded", 7], ["items_center"], ["flex_none"], ["text_size", 12.8], ["border", 1], ["border_color", "chrome"], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_mouse_up", "left", "f"], ["on_mouse_down", "right", "f"], ["child"], ["child"]], "figli": [
+       {"tipo": "div", "arg": null, "chiamate": [["max_w", 170], ["truncate"], ["child"]], "figli": [
+         "un nome di scheda molto lungo"
+       ]},
+       {"tipo": "div", "arg": null, "chiamate": [["size", 6], ["rounded", 3], ["bg", "blocked"]], "figli": []}
+     ]}
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "tab-new"], ["size", 26], ["flex_none"], ["flex"], ["items_center"], ["justify_center"], ["rounded", 6], ["text_color", "dim"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"], ["text_color", "foreground"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "+"
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "pannelli-errore"], ["max_w", 220], ["flex_none"], ["text_size", 11], ["text_color", "blocked"], ["truncate"], ["child"]], "figli": [
+     "brudr-quota: prova"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-files"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Superfile",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "dim"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-neovim"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "selected"], ["text_color", "foreground"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Neovim",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "foreground"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-changes"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Hunk"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-revisioni"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Revisioni"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-quota"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Quota"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-tasti"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Tasti"
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-privato"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"], ["child"]], "figli": [
+     "Private",
+     {"tipo": "div", "arg": null, "chiamate": [["size", 5], ["rounded", 3], ["bg", "dim"]], "figli": []}
+   ]},
+   {"tipo": "h_flex", "arg": null, "chiamate": [["id", "pannello-browser"], ["h", 26], ["px", 8], ["gap", 5], ["flex_none"], ["items_center"], ["rounded", 6], ["text_size", 12], ["bg", "chrome"], ["text_color", "muted"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "Browser"
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "minimize"], ["size", 26], ["flex_none"], ["flex"], ["items_center"], ["justify_center"], ["rounded", 6], ["text_color", "dim"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"], ["text_color", "foreground"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "−"
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "maximize"], ["size", 26], ["flex_none"], ["flex"], ["items_center"], ["justify_center"], ["rounded", 6], ["text_color", "dim"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"], ["text_color", "foreground"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     "□"
+   ]},
+   {"tipo": "div", "arg": null, "chiamate": [["id", "close-window"], ["size", 26], ["flex_none"], ["flex"], ["items_center"], ["justify_center"], ["rounded", 6], ["text_color", "dim"], ["hover", {"tipo": "stile", "arg": null, "chiamate": [["bg", "hover"], ["text_color", "foreground"]], "figli": []}], ["on_mouse_down", "left", "f"], ["on_click", "f"], ["child"]], "figli": [
+     {"tipo": "svg", "arg": "mods/pane/close.svg", "chiamate": [["size", 13]], "figli": []}
+   ]}
+ ]}
+}

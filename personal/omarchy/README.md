@@ -40,7 +40,7 @@ Percorsi installati:
 - `~/.local/share/brudr/` — binario `herdr-app`, wrapper, icona `brudr.svg` e `VERSION` (senza `herdr-app.svg` per impedire auto-aggiornamenti upstream).
 - `~/.local/bin/brudr` — comando CLI e launcher che imposta `HERDR_APP_ID=brudr` e `HERDR_APP_HOME=${XDG_CONFIG_HOME:-~/.config}/brudr` (rispettando un eventuale `HERDR_APP_HOME` esplicito passato dall'ambiente per i profili di prova).
 - `${XDG_DATA_HOME:-~/.local/share}/applications/brudr.desktop` — voce **brudr** per il launcher grafico con `StartupWMClass=brudr` e `Icon=brudr`.
-- `${XDG_CONFIG_HOME:-~/.config}/brudr/` — `settings.json`, `keys.json`, `mods/`, `layouts/herdr-transparent.json`, `layouts/brudr-pannelli.json` e `data/pannelli/tasti/`.
+- `${XDG_CONFIG_HOME:-~/.config}/brudr/` — `settings.json`, `keys.json`, `mods/`, `layouts/herdr-transparent.json`, `layouts/brudr-pannelli.json`, `layouts/brudr-verticale.json` (le barre delle schede e di stato come colonne a sinistra, vedi `personal/pannelli/README.md`) e `data/pannelli/tasti/`.
 - `${XDG_CONFIG_HOME:-~/.config}/brudr-pannelli/` — `bin/nvim` (collegamento a `~/.local/bin/brudr-pannello` per il Neovim senza tracce) e `tmp/` (`0700`).
 
 ## 3. Regola Hyprland per trasparenza, blur e appunti
@@ -74,7 +74,7 @@ hyprctl reload && hyprctl configerrors
 
 - `personal/pannelli/keys.linux.json` evita tutti gli accordi `Super` riservati a Hyprland e gli accordi `Alt+j/k` e `Alt+Shift+l` in conflitto con LazyVim e Omarchy.
 - **Nuova scheda locale a tre pannelli** (`12,5%` lato sinistro, `75%` centro con fuoco, `12,5%` lato destro): menu **+** (`nuova-scheda`) oppure `Ctrl+Shift+T` / `Ctrl+Alt+C`. Su Linux i pannelli laterali eseguono `drift --scene rain --duration 0` se `drift` è installato e aprono sempre la shell di login dell'utente (`exec "${SHELL:-/bin/sh}" -l`) senza errori se `drift` manca; negli spazi remoti restano il menu e la scheda standard di Herdr.
-- **Cambio layout**: `Ctrl+Shift+L`.
+- **Cambio layout**: `Ctrl+Shift+L` (`brudr pannelli`, `brudr verticale` e gli altri layout installati).
 - **Ridimensionamento rapido pane**: `Ctrl+Alt+=` (`60%`) e `Ctrl+Alt+0` (`75%`), oltre a `brudr do pane.resize '{"width":0.6}'`.
 - **Navigazione e scambio pane**: `Ctrl+Alt+h/j/k/l` (o frecce) e `Ctrl+Alt+Shift+h/j/k/l`.
 
@@ -110,6 +110,7 @@ WAYLAND_DISPLAY= DISPLAY= XDG_RUNTIME_DIR=/tmp HERDR_APP_HOME=/tmp/brudr-check \
 # Avvio isolato su un profilo di prova senza toccare la home principale
 personal/pannelli/installa-pannelli --home ~/.config/brudr-prova
 HERDR_APP_HOME=~/.config/brudr-prova brudr
+# poi Ctrl+Shift+L fino a «brudr verticale»
 ```
 
 ## 7. Ripristino dell'installazione precedente

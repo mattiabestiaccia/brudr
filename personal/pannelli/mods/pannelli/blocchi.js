@@ -21,6 +21,26 @@ export const PANNELLI = [
   { child: "browser", tipo: "web", nome: "Browser", privato: false, web: { url: "https://www.google.com/" } },
 ];
 
+// The panels' icons in the vertical bar's rail (brudr-verticale): Herdr's own icons, which
+// the app ships into its home, and a globe of this mod's own for Browser.
+export const ICONE = {
+  files: "mods/workspace-chrome/folder.svg",
+  neovim: "mods/workspace-chrome/square-pen.svg",
+  changes: "mods/workspace-chrome/git-compare.svg",
+  revisioni: "mods/workspace-chrome/circle-check.svg",
+  quota: "mods/workspace-chrome/clock.svg",
+  tasti: "frame/settings/keyboard.svg",
+  privato: "frame/settings/shield.svg",
+  browser: "mods/pannelli/globo.svg",
+};
+
+// The vertical bar of brudr-verticale (props.verticale): its block in the layout (crea-layout
+// writes it), the width of its rail, the width it opens to, and the width under which it is a
+// rail. It goes by its width, like the sidebar: dragging its edge narrows it too.
+export const BARRA = "barra-schede";
+export const BINARIO = 44, LARGA = 200, SOGLIA = 120;
+export const stretta = (larghezza) => typeof larghezza === "number" && larghezza < SOGLIA;
+
 // Views that take a panel's place for a while, without a button of their own.
 // spf-apri starts the view's terminal (brudr-spf-vista, private like Superfile)
 // and selects its block; q in the view selects the panel again. The block sits

@@ -25,6 +25,9 @@ MODS = os.path.join(QUI, "mods", "pannelli")
 MOD = os.path.join(MODS, "main.js")
 BLOCCHI = os.path.join(MODS, "blocchi.js")
 PROVA_MOD = os.path.join(QUI, "prova_mod.mjs")
+STATO = os.path.join(QUI, "mods", "stato-verticale", "main.js")
+ALBERO = os.path.join(QUI, "test-dati", "albero-orizzontale.json")
+INSTALLA = os.path.join(QUI, "installa-pannelli")
 TRASPARENTE = os.path.join(REPO, "personal", "transparency", "herdr-transparent.json")
 SEGRETO = "FINTO_TOKEN_0000_non_vero"
 PRIVATI = {"spf", "nvim", "privato"}
@@ -305,15 +308,74 @@ class NeovimSenzaTracce(Cartella):
         self.assertFalse(os.path.exists(os.path.join(stato, "nvim", "shada")))
 
 
+def trova(n, id_):
+    if n.get("id") == id_:
+        return n
+    for c in n.get("children", []):
+        f = trova(c, id_)
+        if f:
+            return f
+
+
+def tutti(n):
+    yield n
+    for c in n.get("children", []):
+        yield from tutti(c)
+
+
 class Layout(unittest.TestCase):
-    def crea(self, sorgente):
+    def crea(self, sorgente, verticale=False):
         d = tempfile.mkdtemp(prefix="pannelli-layout-")
         self.addCleanup(shutil.rmtree, d, True)
         src, out = os.path.join(d, "src.json"), os.path.join(d, "brudr-pannelli.json")
         with open(src, "w") as f:
             json.dump(sorgente, f)
-        r = subprocess.run([sys.executable, CREA, src, out], capture_output=True, text=True)
-        return r, out, src
+        args = [sys.executable, "-B", CREA, src, out]
+        if verticale:
+            args.append(os.path.join(d, "brudr-verticale.json"))
+        r = subprocess.run(args, capture_output=True, text=True)
+        return (r, out, src, os.path.join(d, "brudr-verticale.json")) if verticale else (r, out, src)
+
+    def test_layout_verticale(self):
+        """brudr-verticale: the two bars as columns left of the work area, one pannelli block."""
+        sorgente = json.load(open(TRASPARENTE))
+        r, orizzontale, _ = self.crea(sorgente)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r, out, src, vert = self.crea(sorgente, verticale=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.load(open(src)), sorgente, "the source is only read")
+        self.assertEqual(open(out).read(), open(orizzontale).read(), "brudr-pannelli stays the same with or without the vertical one")
+        p, v = json.load(open(out)), json.load(open(vert))
+        self.assertEqual(v["title"], "brudr verticale")
+        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-stato", "barra-schede", "work"])
+        self.assertNotIn("resizable", v, "the root row stays resizable: both bars are dragged like the sidebar")
+        self.assertEqual(v["children"][0], p["children"][0], "the sidebar as it is")
+        self.assertEqual(v["children"][1], {"id": "barra-stato", "type": "block", "size": {"px": 40}, "min": 40, "max": 220,
+                                            "window_drag": True, "background": "chrome", "content": {"mod": "stato-verticale"}})
+        self.assertEqual(v["children"][2], {"id": "barra-schede", "type": "block", "size": {"px": 200}, "min": 44, "max": 360,
+                                            "window_drag": True, "background": "chrome",
+                                            "content": {"mod": "pannelli", "props": {"verticale": True}}})
+        work = v["children"][3]
+        self.assertEqual([c["id"] for c in work["children"]], ["work-body"])
+        self.assertEqual(work["children"][0], trova(p, "work-body"), "the work area and the panel stack as in brudr-pannelli")
+        mods = [n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})]
+        self.assertEqual(mods.count("pannelli"), 1, "one pannelli block: it is also the keeper of the panels' terminals")
+        self.assertNotIn("workspace-status", mods)
+        self.assertNotIn("tabs", mods)
+        self.assertIsNone(trova(v, "tabs"))
+        self.assertIsNone(trova(v, "status"))
+        self.assertFalse(any(n.get("hidden") for n in (v["children"][1], v["children"][2])), "the bars are never hidden")
+        sotto = {k: x for k, x in p.items() if k != "children" and k != "title"}
+        self.assertEqual({k: x for k, x in v.items() if k != "children" and k != "title"}, sotto, "same look as brudr-pannelli")
+
+    def test_verticale_senza_barra_di_stato_rifiuta(self):
+        sorgente = json.load(open(TRASPARENTE))
+        work = trova(sorgente, "work")
+        work["children"] = [c for c in work["children"] if c["id"] != "status"]
+        r, out, _, vert = self.crea(sorgente, verticale=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(out), "nothing written when the vertical layout cannot be made")
+        self.assertFalse(os.path.exists(vert))
 
     def test_stack_dei_pannelli(self):
         sorgente = json.load(open(TRASPARENTE))
@@ -363,17 +425,9 @@ class Layout(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(out))
 
-    @unittest.skipUnless(shutil.which("cargo") and shutil.which("node"), "cargo or node not installed")
-    def test_lettore_vero_dei_layout(self):
-        """src/layout.rs and src/layout_sync.rs, built apart with serde only (no GPUI).
-
-        They read the layout made from herdr-transparent; after an ended Neovim
-        block leaves the layout in memory, save() (without_clicks) writes a file
-        without it (the cause of the lost Neovim panel); the mod's repair of that
-        file reads back with the block, and the clicks kept on reload keep it.
-        """
-        r, out, _ = self.crea(json.load(open(TRASPARENTE)))
-        self.assertEqual(r.returncode, 0, r.stderr)
+    def lettore(self, main_rs, *args):
+        """Builds src/layout.rs, src/layout_sync.rs and src/persist.rs with serde only (no GPUI)
+        around `main_rs`, runs it with `args`; returns the run."""
         crate = tempfile.mkdtemp(prefix="pannelli-crate-")
         self.addCleanup(shutil.rmtree, crate, True)
         os.makedirs(os.path.join(crate, "src"))
@@ -386,7 +440,86 @@ class Layout(unittest.TestCase):
                          for n in ("layout", "layout_sync", "persist"))
         # A binary, not a test: layout.rs's own tests need the whole app.
         with open(os.path.join(crate, "src", "main.rs"), "w") as f:
-            f.write("#![allow(dead_code)]\n" + moduli + r'''
+            f.write("#![allow(dead_code)]\n" + moduli + main_rs)
+        env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(tempfile.gettempdir(), "pannelli-layout-target"))
+        return subprocess.run(["cargo", "run", "-q", "--offline", "--manifest-path", os.path.join(crate, "Cargo.toml"),
+                               "--", *args], env=env, capture_output=True, text=True, timeout=900)
+
+    def script_ripara(self, d):
+        """A node script: ripara (blocchi.js) puts the Neovim block back in the file given."""
+        ripara = os.path.join(d, "ripara.mjs")
+        with open(ripara, "w") as f:
+            f.write('import fs from "node:fs";\nimport { ripara } from %s;\n'
+                    'const p = process.argv[2], r = ripara(fs.readFileSync(p, "utf8"), ["neovim"]);\n'
+                    'if (r.errore || r.aggiunti.join() !== "neovim") process.exit(1);\n'
+                    'fs.writeFileSync(p, r.testo);\n' % json.dumps(pathlib_url(BLOCCHI)))
+        return ripara
+
+    @unittest.skipUnless(shutil.which("cargo") and shutil.which("node"), "cargo or node not installed")
+    def test_lettore_vero_del_layout_verticale(self):
+        """brudr's real layout reader takes brudr-verticale; the save after an ended Neovim
+        block and the mod's repair work on it as on brudr-pannelli, the bars in their place."""
+        r, _, _, vert = self.crea(json.load(open(TRASPARENTE)), verticale=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = tempfile.mkdtemp(prefix="pannelli-verticale-")
+        self.addCleanup(shutil.rmtree, d, True)
+        r = self.lettore(r'''
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let n: layout::Node = serde_json::from_str(&std::fs::read_to_string(&args[1]).unwrap()).unwrap();
+    let ids: Vec<&str> = n.children().iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["sidebar", "barra-stato", "barra-schede", "work"]);
+    assert!(n.resizable(), "the bars are dragged on the root row");
+    match n.find("barra-schede").and_then(layout::Node::content) {
+        Some(layout::Content::Mod { name, props }) => {
+            assert_eq!(name, "pannelli");
+            assert_eq!(props["verticale"], serde_json::Value::Bool(true));
+        }
+        other => panic!("barra-schede: {other:?}"),
+    }
+    assert!(matches!(n.find("barra-stato").and_then(layout::Node::content), Some(layout::Content::Mod { name, .. }) if name == "stato-verticale"));
+    let pannelli = n.walk().into_iter().filter(|x| matches!(x.content(), Some(layout::Content::Mod { name, .. }) if name == "pannelli")).count();
+    assert_eq!(pannelli, 1, "one keeper of the panels");
+    assert_eq!(n.find("work").unwrap().children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["work-body"]);
+    let v = serde_json::to_value(n.find("barra-schede").unwrap()).unwrap();
+    assert_eq!(v["window_drag"], serde_json::Value::Bool(true), "{v}");
+    for (id, name) in [("spf-vista", "brudr-spf-vista"), ("files", "brudr-spf"), ("neovim", "brudr-nvim"), ("changes", "brudr-hunk"), ("quota", "brudr-quota"), ("tasti", "brudr-tasti"), ("privato", "brudr-privato")] {
+        assert_eq!(n.find(id).and_then(layout::Node::terminal), Some(name), "{id}");
+    }
+    let mut now = n.clone();
+    assert!(now.select("panel-body", "neovim"));
+    now.find_mut("panel").unwrap().hidden = false;
+    assert!(now.remove_slot("neovim").is_some());
+    let saved = layout_sync::without_clicks(&n, &now);
+    assert!(saved.find("neovim").is_none());
+    std::fs::write(&args[2], layout_sync::text_of(&saved)).unwrap();
+    assert!(std::process::Command::new("node").arg(&args[3]).arg(&args[2]).status().unwrap().success(), "ripara");
+    let mended: layout::Node = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
+    assert_eq!(mended.find("neovim").and_then(layout::Node::terminal), Some("brudr-nvim"));
+    assert_eq!(mended.children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["sidebar", "barra-stato", "barra-schede", "work"]);
+    let mut shown = mended.clone();
+    layout_sync::State::between(&saved, &now).apply(&mut shown);
+    assert!(shown.select("panel-body", "neovim"));
+    println!("verticale ok");
+}
+''', vert, os.path.join(d, "salvato.json"), self.script_ripara(d))
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        self.assertIn("verticale ok", r.stdout)
+
+    @unittest.skipUnless(shutil.which("cargo") and shutil.which("node"), "cargo or node not installed")
+    def test_lettore_vero_dei_layout(self):
+        """src/layout.rs and src/layout_sync.rs, built apart with serde only (no GPUI).
+
+        They read the layout made from herdr-transparent; after an ended Neovim
+        block leaves the layout in memory, save() (without_clicks) writes a file
+        without it (the cause of the lost Neovim panel); the mod's repair of that
+        file reads back with the block, and the clicks kept on reload keep it.
+        """
+        r, out, _ = self.crea(json.load(open(TRASPARENTE)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = tempfile.mkdtemp(prefix="pannelli-crate-")
+        self.addCleanup(shutil.rmtree, d, True)
+        r = self.lettore(r'''
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let text = std::fs::read_to_string(&args[1]).unwrap();
@@ -429,17 +562,7 @@ fn main() {
     assert_eq!(tabs["content"]["mod"], "pannelli", "{tabs}");
     println!("layout ok");
 }
-''')
-        ripara = os.path.join(crate, "ripara.mjs")
-        with open(ripara, "w") as f:
-            f.write('import fs from "node:fs";\nimport { ripara } from %s;\n'
-                    'const p = process.argv[2], r = ripara(fs.readFileSync(p, "utf8"), ["neovim"]);\n'
-                    'if (r.errore || r.aggiunti.join() !== "neovim") process.exit(1);\n'
-                    'fs.writeFileSync(p, r.testo);\n' % json.dumps(pathlib_url(BLOCCHI)))
-        salvato = os.path.join(crate, "salvato.json")
-        env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(tempfile.gettempdir(), "pannelli-layout-target"))
-        r = subprocess.run(["cargo", "run", "-q", "--offline", "--manifest-path", os.path.join(crate, "Cargo.toml"),
-                            "--", out, salvato, ripara], env=env, capture_output=True, text=True, timeout=900)
+''', out, os.path.join(d, "salvato.json"), self.script_ripara(d))
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         self.assertIn("layout ok", r.stdout)
         self.assertIn("save ok", r.stdout)
@@ -468,8 +591,8 @@ class ModPannelli(unittest.TestCase):
     def test_sintassi(self):
         d = tempfile.mkdtemp(prefix="pannelli-mod-")
         self.addCleanup(shutil.rmtree, d, True)
-        for f in (MOD, BLOCCHI):
-            p = os.path.join(d, os.path.basename(f).replace(".js", ".mjs"))
+        for f in (MOD, BLOCCHI, STATO):
+            p = os.path.join(d, os.path.basename(os.path.dirname(f)) + "-" + os.path.basename(f).replace(".js", ".mjs"))
             shutil.copy(f, p)
             r = subprocess.run(["node", "--check", p], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -499,6 +622,137 @@ class ModPannelli(unittest.TestCase):
     def test_solo_hunk_segue_lo_spazio(self):
         segue = re.findall(r'tipo: "(\w+)"[^}]*segue: true', self.blocchi)
         self.assertEqual(segue, ["hunk"])
+
+    def prova(self, verticale=False):
+        """prova_mod.mjs on the layouts crea-layout makes; its JSON."""
+        d = tempfile.mkdtemp(prefix="pannelli-prova-")
+        self.addCleanup(shutil.rmtree, d, True)
+        orizzontale, vert = os.path.join(d, "brudr-pannelli.json"), os.path.join(d, "brudr-verticale.json")
+        r = subprocess.run([sys.executable, "-B", CREA, TRASPARENTE, orizzontale, vert], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = subprocess.run(["node", PROVA_MOD, MODS, orizzontale, *([vert] if verticale else [])],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_barra_orizzontale_invariata(self):
+        """The bar of brudr-pannelli is drawn call by call as before the vertical bar
+        (test-dati/albero-orizzontale.json, made from the mod as it was)."""
+        albero = self.prova()["alberoOrizzontale"]
+        self.assertEqual(albero.pop("falliti"), [])
+        self.assertEqual(albero, json.load(open(ALBERO)))
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_barra_verticale(self):
+        """props.verticale: the same mod as a column, wide with names, a rail of icons
+        under 120 px (its button or a drag), the panels' keeper unchanged."""
+        v = self.prova(verticale=True)["verticale"]
+        pannelli = ["pannello-" + c for c in BOTTONI]
+        larga, binario = v["larga"], v["binario"]
+        for k in ("larga", "binario", "riaperta", "trascinata", "trascinataLarga"):
+            self.assertEqual((v[k]["radice"], v[k]["lista"], v[k]["scorre"], v[k]["rotella"], v[k]["falliti"]),
+                             ("v_flex", "v_flex", True, False, []), k)
+            self.assertEqual([i for i in v[k]["ids"] if i.startswith("pannello-")], pannelli, k)
+            self.assertEqual(v[k]["ids"][:5], ["barra-testa", "barra-stringi", "minimize", "maximize", "close-window"],
+                             "window buttons and the rail toggle on top")
+            self.assertEqual(v[k]["suggerimenti"], ["Terminal", "lavoro", "un nome di scheda molto lungo"], "full names in tooltips")
+            self.assertEqual(v[k]["icone"], {"files": "mods/workspace-chrome/folder.svg", "neovim": "mods/workspace-chrome/square-pen.svg",
+                                             "changes": "mods/workspace-chrome/git-compare.svg", "revisioni": "mods/workspace-chrome/circle-check.svg",
+                                             "quota": "mods/workspace-chrome/clock.svg", "tasti": "frame/settings/keyboard.svg",
+                                             "privato": "frame/settings/shield.svg", "browser": "mods/pannelli/globo.svg"}, k)
+        self.assertEqual(larga["larghezza"], 200)
+        self.assertEqual(larga["testi"][2:], ["Terminal", "lavoro", "un nome di scheda molto lungo", "Nuova scheda",
+                                             "Superfile", "Neovim", "Hunk", "Revisioni", "Quota", "Tasti", "Private", "Browser"])
+        self.assertIn("close-tb1", larga["ids"], "close on the active tab, as in the horizontal bar")
+        self.assertEqual(binario["larghezza"], 44)
+        self.assertEqual(binario["testi"][2:], ["T", "L", "U"], "the rail: icons or initials, no names")
+        self.assertNotIn("close-tb1", binario["ids"])
+        self.assertEqual(v["riaperta"]["larghezza"], 200)
+        self.assertEqual((v["trascinata"]["larghezza"], v["trascinata"]["testi"][2:]), (100, ["T", "L", "U"]), "dragged under 120 px: the rail")
+        self.assertEqual(v["trascinataLarga"]["testi"], larga["testi"], "from 120 px: names again")
+        self.assertEqual(v["tornaA"], 150, "the toggle opens to the width it had")
+        self.assertEqual(v["erroreLarga"], {"testo": ["brudr-quota: prova"], "suggerimento": "brudr-quota: prova", "falliti": []})
+        self.assertEqual(v["erroreBinario"], {"testo": ["!"], "suggerimento": "brudr-quota: prova", "falliti": []})
+        self.assertEqual([a["px"] for _, a in v["ridimensioni"]], [44, 200, 44, 150])
+        self.assertEqual({a["id"] for _, a in v["ridimensioni"]}, {"barra-schede"})
+        for k in ("neovim", "filesNelBinario", "custode"):
+            self.assertEqual((v[k]["falliti"], v[k]["avvisi"], v[k]["blocchi"], v[k]["blocchiSuDisco"], v[k]["visibile"]),
+                             ([], [], FIGLI, FIGLI, True), k)
+        self.assertEqual(v["neovim"]["attivo"], "neovim")
+        self.assertEqual(v["filesNelBinario"]["attivo"], "files", "the panel buttons work on the rail")
+        self.assertEqual(v["custode"]["attivo"], "neovim")
+        self.assertEqual(v["custode"]["barreSuDisco"], ["sidebar", "barra-stato", "barra-schede", "work"],
+                         "the keeper mends brudr-verticale.json and keeps the bars where they are")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_stato_verticale(self):
+        """stato-verticale: a 40 px rail with icons, the agents' count, a badge and tooltips; wider, the labels."""
+        s = self.prova(verticale=True)["statoVerticale"]
+        b, l, rem = s["binario"], s["larga"], s["remoto"]
+        self.assertEqual((b["radice"], b["ids"]), ("v_flex", ["stato-macchina", "stato-ramo", "stato-agenti", "stato-bisogno", "palette"]))
+        self.assertEqual(b["testi"], ["3", "!1"])
+        self.assertEqual(b["suggerimenti"], {"stato-macchina": "This computer", "stato-ramo": "main", "stato-agenti": "3 agents · 1 needs you",
+                                             "stato-bisogno": "1 needs you", "palette": "Ctrl+Shift+P  commands"})
+        self.assertEqual(b["icone"], ["mods/workspace-chrome/monitor.svg", "mods/workspace-chrome/branch.svg", "mods/terminals-bar/command.svg"])
+        self.assertEqual(s["comandi"], [["app.palette", {}]])
+        self.assertEqual(l["testi"], ["This computer", "main", "3 agents", "1 needs you", "Ctrl+Shift+P  commands"])
+        self.assertEqual(set(l["suggerimenti"].values()), {None})
+        self.assertEqual((rem["ids"], rem["testi"]), (["stato-macchina", "stato-agenti", "palette"], ["server-1", "0 agents", "Ctrl+Shift+P  commands"]))
+        self.assertEqual(rem["icone"], ["mods/workspace-chrome/server.svg"])
+        # The same data and palette hint as Herdr's workspace-status.
+        spedita = open(os.path.join(REPO, "defaults", "mods", "workspace-status", "main.js")).read()
+        hint = re.search(r"\n  hint\(t\) \{\n(.*?)\n  \}\n", spedita, re.S).group(1)
+        self.assertIn(hint, open(STATO).read())
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_icone_e_barre_uguali_in_mod_e_crea_layout(self):
+        """Every panel has an icon that brudr ships (or the mod does); the bars' ids are crea-layout's."""
+        m = node('import { PANNELLI, ICONE, BARRA, BINARIO, LARGA, SOGLIA } from %s;'
+                 'console.log(JSON.stringify({ figli: PANNELLI.map(p => p.child), ICONE, BARRA, BINARIO, LARGA, SOGLIA }))'
+                 % json.dumps(pathlib_url(BLOCCHI)))
+        self.assertEqual(sorted(m["ICONE"]), sorted(m["figli"]))
+        for child, rel in m["ICONE"].items():
+            parti = rel.split("/")
+            if parti[0] == "frame":
+                sorgente = os.path.join(REPO, "defaults", *parti)
+            elif os.path.isdir(os.path.join(QUI, "mods", parti[1])):
+                sorgente = os.path.join(QUI, *parti)
+            else:
+                sorgente = os.path.join(REPO, "defaults", *parti)
+            self.assertTrue(os.path.isfile(sorgente), f"{child}: {sorgente}")
+        r = subprocess.run([sys.executable, "-B", "-c", "import runpy, json; c = runpy.run_path(%r);"
+                            "v = c['verticale'](c['crea'](json.load(open(%r))));"
+                            "print(json.dumps([v['children'][1], v['children'][2]]))" % (CREA, TRASPARENTE)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        stato, schede = json.loads(r.stdout)
+        self.assertEqual(schede["id"], m["BARRA"])
+        self.assertEqual((schede["size"]["px"], schede["min"]), (m["LARGA"], m["BINARIO"]))
+        self.assertLess(m["BINARIO"], m["SOGLIA"])
+        self.assertIn('const BARRA = "%s", SOGLIA = %d;' % (stato["id"], m["SOGLIA"]), open(STATO).read())
+
+    def test_installa_anche_il_layout_verticale(self):
+        """installa-pannelli copies stato-verticale before writing the layouts that use it."""
+        d = tempfile.mkdtemp(prefix="pannelli-installa-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for mod in ("pannelli", "stato-verticale"):
+            self.assertTrue(os.path.isfile(os.path.join(app, "mods", mod, "main.js")), mod)
+        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "globo.svg")))
+        v = json.load(open(os.path.join(app, "layouts", "brudr-verticale.json")))
+        self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-stato", "barra-schede", "work"])
+        usate = {n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})}
+        mancanti = [m for m in usate if not os.path.isdir(os.path.join(app, "mods", m))
+                    and not os.path.isdir(os.path.join(REPO, "defaults", "mods", m))]
+        self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
+        testo = open(INSTALLA).read()
+        self.assertLess(testo.index("stato-verticale; do"), testo.index('"$here/crea-layout"'), "mods before layouts")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):
