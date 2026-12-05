@@ -1,10 +1,12 @@
 // prova_mod.mjs: runs the pannelli mod against a fake brudr and a fake core.
 //
-// Usage: node personal/pannelli/prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json>]
+// Usage: node personal/pannelli/prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json> [<brudr-verticale-2.json>]]
 // Prints one JSON object: for each scenario, what the window shows at the end.
 // "alberoOrizzontale" is the tab bar the mod draws in brudr-pannelli, call by call
 // (test-dati/albero-orizzontale.json keeps it as drawn before the vertical bar existed);
-// with the vertical layout, "verticale" runs the same mod as the bar of brudr-verticale.
+// with the vertical layout, "verticale" runs the same mod as the bar of brudr-verticale, and
+// "alberoVerticale" is that bar call by call (test-dati/albero-verticale.json keeps it as drawn
+// before brudr-verticale-2); with brudr-verticale-2, "laterale" runs it as the sidebar's section.
 //
 // The fake brudr does what src/window.rs does with a layout, in the parts the
 // mod meets: terminal_ended drops an ended block from the layout in memory;
@@ -18,9 +20,9 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [modDir, layoutFile, verticaleFile] = process.argv.slice(2);
+const [modDir, layoutFile, verticaleFile, verticale2File] = process.argv.slice(2);
 if (!modDir || !layoutFile) {
-  console.error("usage: node prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json>]");
+  console.error("usage: node prova_mod.mjs <mod folder> <brudr-pannelli.json> [<brudr-verticale.json> [<brudr-verticale-2.json>]]");
   process.exit(64);
 }
 
@@ -618,6 +620,28 @@ async function alberoOrizzontale() {
   return { mac, linux: forma(b.albero), falliti: b.falliti };
 }
 
+// The vertical bar of brudr-verticale (props.verticale), call by call: wide on Linux with three
+// tabs, Neovim shown and an error message, then the rail. test-dati/albero-verticale.json keeps it
+// as drawn before brudr-verticale-2 (props.laterale) existed: the first version stays as it is.
+async function alberoVerticale() {
+  globalThis.MEMORIA = new Map();
+  const b = new Brudr(fs.readFileSync(verticaleFile, "utf8"), "brudr-verticale");
+  globalThis.BRUDR = b;
+  b.props = { verticale: true };
+  b.spazi = SPAZI;
+  b.finestra = LINUX;
+  const v = new Pannelli();
+  v.init(null, cx(b));
+  await quieto(b, v);
+  await clic(b, v, "neovim");
+  v.errori.quota = "brudr-quota: prova";
+  await quieto(b, v);
+  const larga = forma(b.albero);
+  trova(b.chrome, "barra-schede").size = { px: 44 };
+  await quieto(b, v);
+  return { larga, binario: forma(b.albero), falliti: b.falliti };
+}
+
 // What a drawn element shows: its ids in order, and the arguments of one call of one element.
 const ids = (e) => (e?._e ? [e._e.id, ...e._e.figli.flatMap(ids)].filter(Boolean) : []);
 const chiamata = (e, nome) => e?.chiamate.find((c) => c[0] === nome)?.slice(1) ?? null;
@@ -717,6 +741,62 @@ async function verticale() {
   return out;
 }
 
+// The same mod as the sidebar's section of brudr-verticale-2 (props.laterale): header with "+",
+// tabs, panel icons; on the sidebar's rail one column of icons; the keeper as in the other layouts.
+async function laterale() {
+  globalThis.MEMORIA = new Map();
+  const b = new Brudr(fs.readFileSync(verticale2File, "utf8"), "brudr-verticale-2");
+  globalThis.BRUDR = b;
+  b.props = { laterale: true };
+  b.spazi = SPAZI;
+  b.finestra = LINUX;
+  const v = new Pannelli();
+  v.init(null, cx(b));
+  await quieto(b, v);
+  const sezione = () => {
+    const e = b.albero._e, lista = trovaElemento(b.albero, "tab-scroll"), riga = trovaElemento(b.albero, "barra-pannelli");
+    return {
+      radice: e.tipo,
+      ids: ids(b.albero),
+      lista: lista?.tipo ?? null,
+      scorre: Boolean(lista && chiamata(lista, "overflow_y_scrollbar")),
+      pannelli: riga?.tipo ?? null,
+      aCapo: Boolean(riga && chiamata(riga, "flex_wrap")),
+      suggerimenti: Object.fromEntries(ids(b.albero).filter((i) => i.startsWith("pannello-") || i.startsWith("tab-"))
+        .map((i) => [i, chiamata(trovaElemento(b.albero, i), "tooltip")?.[0] ?? null])),
+      icone: Object.fromEntries(["files", "neovim", "changes", "revisioni", "quota", "tasti", "privato", "browser"]
+        .map((c) => [c, svgDi(trovaElemento(b.albero, `pannello-${c}`))])),
+      testi: testi(b.albero),
+      restringibili: restringibili(b.albero),
+      falliti: [...b.falliti],
+    };
+  };
+  const out = { larga: sezione() };
+  await clic(b, v, "neovim");
+  out.neovim = esito(b);
+  trova(b.chrome, "sidebar").size = { px: 44 };
+  await quieto(b, v);
+  out.binario = sezione();
+  await clic(b, v, "files");
+  out.filesNelBinario = esito(b);
+  trova(b.chrome, "sidebar").size = { px: 268 };
+  v.errori.quota = "brudr-quota: prova";
+  await quieto(b, v);
+  out.errore = testi({ _e: trovaElemento(b.albero, "pannelli-errore") });
+  delete v.errori.quota;
+  // The keeper: Neovim's terminal killed while shown, brudr saves; the block comes back.
+  await clic(b, v, "neovim");
+  b.uccidi("brudr-nvim");
+  b.salva();
+  await quieto(b, v);
+  const suDisco = JSON.parse(b.file.get(b.layout));
+  out.custode = { ...esito(b), barreSuDisco: suDisco.children.map((c) => c.id),
+    latoSuDisco: trova(suDisco, "sidebar").children.map((c) => c.id) };
+  out.nuova = trovaElemento(b.albero, "tab-new") ? "tab-new" : null;
+  out.ridimensioni = b.comandi.filter(([n]) => n === "layout.resize");
+  return out;
+}
+
 // The status rows in the sidebar: labels on a wide sidebar, icons with tooltips on its rail.
 async function statoLaterale() {
   const b = new Brudr(fs.readFileSync(verticaleFile, "utf8"), "brudr-verticale");
@@ -758,7 +838,9 @@ const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(fal
   alberoOrizzontale: await alberoOrizzontale() };
 if (verticaleFile) {
   out.verticale = await verticale();
+  out.alberoVerticale = await alberoVerticale();
   out.statoLaterale = await statoLaterale();
 }
+if (verticale2File) out.laterale = await laterale();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify(out, null, 1));

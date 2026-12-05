@@ -41,6 +41,12 @@ export const BARRA = "barra-schede";
 export const BINARIO = 44, LARGA = 200, SOGLIA = 120;
 export const stretta = (larghezza) => typeof larghezza === "number" && larghezza < SOGLIA;
 
+// brudr-verticale-2 (props.laterale): the tabs and the panel buttons as a section at the bottom of
+// the sidebar, in their own block (crea-layout writes it). On the sidebar's rail (under 160 px,
+// as workspace-chrome and the agents list decide) tabs and panels are a column of icons.
+export const LATERALE = "sidebar-schede", SIDEBAR = "sidebar", RAIL = 160;
+export const binarioLaterale = (larghezza) => typeof larghezza === "number" && larghezza < RAIL;
+
 // Views that take a panel's place for a while, without a button of their own.
 // spf-apri starts the view's terminal (brudr-spf-vista, private like Superfile)
 // and selects its block; q in the view selects the panel again. The block sits
