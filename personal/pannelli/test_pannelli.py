@@ -324,6 +324,11 @@ def tutti(n):
         yield from tutti(c)
 
 
+def testate(n):
+    """The pane headers of the layout's tab blocks."""
+    return [x["content"]["pane"]["header"] for x in tutti(n) if (x.get("content") or {}).get("tab")]
+
+
 class Layout(unittest.TestCase):
     def crea(self, sorgente, verticale=False):
         d = tempfile.mkdtemp(prefix="pannelli-layout-")
@@ -361,7 +366,15 @@ class Layout(unittest.TestCase):
                                             "content": {"mod": "pannelli", "props": {"verticale": True}}})
         work = v["children"][2]
         self.assertEqual([c["id"] for c in work["children"]], ["work-body"])
-        self.assertEqual(work["children"][0], trova(p, "work-body"), "the work area and the panel stack as in brudr-pannelli")
+        corpo = json.loads(json.dumps(trova(p, "work-body")))
+        for n in tutti(corpo):
+            if (n.get("content") or {}).get("tab"):
+                n["content"]["pane"]["header"]["position"] = "bottom"
+        self.assertEqual(work["children"][0], corpo, "the work area and the panel stack as in brudr-pannelli, pane headers at the bottom")
+        self.assertEqual(testate(v), [{"content": {"mod": "pane"}, "height": 30, "position": "bottom", "reveal": "always"}],
+                         "brudr-verticale: the pane mod's header at the bottom of each pane, otherwise as in the source")
+        self.assertEqual(testate(p), testate(sorgente), "brudr-pannelli keeps the source's pane header")
+        self.assertEqual([h["position"] for h in testate(p)], ["top"])
         mods = [n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})]
         self.assertEqual(mods.count("pannelli"), 1, "one pannelli block: it is also the keeper of the panels' terminals")
         self.assertNotIn("workspace-status", mods)
@@ -371,6 +384,18 @@ class Layout(unittest.TestCase):
         self.assertFalse(any(n.get("hidden") for n in (v["children"][1], lato["children"][2])), "the bars are never hidden")
         sotto = {k: x for k, x in p.items() if k != "children" and k != "title"}
         self.assertEqual({k: x for k, x in v.items() if k != "children" and k != "title"}, sotto, "same look as brudr-pannelli")
+
+    def test_verticale_senza_testata_dei_pannelli_rifiuta(self):
+        """Without a pane header in the tab block there is nothing to move: refused, nothing written."""
+        sorgente = json.load(open(TRASPARENTE))
+        for n in tutti(sorgente):
+            if (n.get("content") or {}).get("tab"):
+                del n["content"]["pane"]["header"]
+        r, out, _, vert = self.crea(sorgente, verticale=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("pane header", r.stderr)
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(vert))
 
     def test_verticale_senza_barra_di_stato_rifiuta(self):
         sorgente = json.load(open(TRASPARENTE))
@@ -487,6 +512,11 @@ fn main() {
     let pannelli = n.walk().into_iter().filter(|x| matches!(x.content(), Some(layout::Content::Mod { name, .. }) if name == "pannelli")).count();
     assert_eq!(pannelli, 1, "one keeper of the panels");
     assert_eq!(n.find("work").unwrap().children().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["work-body"]);
+    let teste: Vec<bool> = n.walk().into_iter().filter_map(|x| match x.content() {
+        Some(layout::Content::Context { pane: Some(f), .. }) => f.header.as_ref().map(|h| h.bottom()),
+        _ => None,
+    }).collect();
+    assert_eq!(teste, [true], "the pane headers at the bottom");
     let v = serde_json::to_value(n.find("barra-schede").unwrap()).unwrap();
     assert_eq!(v["window_drag"], serde_json::Value::Bool(true), "{v}");
     for (id, name) in [("spf-vista", "brudr-spf-vista"), ("files", "brudr-spf"), ("neovim", "brudr-nvim"), ("changes", "brudr-hunk"), ("quota", "brudr-quota"), ("tasti", "brudr-tasti"), ("privato", "brudr-privato")] {
@@ -567,6 +597,11 @@ fn main() {
     assert!(v.get("background").is_none(), "{v}");
     let tabs = serde_json::to_value(n.find("tabs").unwrap()).unwrap();
     assert_eq!(tabs["content"]["mod"], "pannelli", "{tabs}");
+    let teste: Vec<bool> = n.walk().into_iter().filter_map(|x| match x.content() {
+        Some(layout::Content::Context { pane: Some(f), .. }) => f.header.as_ref().map(|h| h.bottom()),
+        _ => None,
+    }).collect();
+    assert_eq!(teste, [false], "brudr-pannelli keeps the pane headers at the top");
     println!("layout ok");
 }
 ''', out, os.path.join(d, "salvato.json"), self.script_ripara(d))
