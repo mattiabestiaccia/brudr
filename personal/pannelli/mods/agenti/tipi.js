@@ -3,10 +3,14 @@
 //
 // Only signs that exist today count; a session none of them names keeps the normal color.
 // - Worker (ship, scout): firstmate's hc backend starts every worker terminal with the core
-//   labels firstmate.task and firstmate.home (`<prefix>-<8 hex of sha256(FM_ROOT)>`), and
-//   names it `cm <emoji> <address>-<task>` (ship; a red one is a correction ship) or
-//   `sc <emoji> ...` (scout): the name goes to the agent (`--name`) and to the app tab.
-//   A worker whose name is not known yet is nested but not colored.
+//   labels firstmate.task (`fm-<task id>`) and firstmate.home (`<prefix>-<8 hex of
+//   sha256(FM_ROOT)>`). Ship or scout is in the task's record, `<firstmate home>/state/<task
+//   id>.meta` (`kind=ship|scout`, `hc_terminal=<code>`), read from the home of the first mate
+//   the worker sits under (its folder, on its machine). Without that record, the name firstmate
+//   gives the worker (`cm ...` ship, `sc ...` scout) when it can be seen: `--name` in the
+//   foreground program or the app tab's name (neither is always there: the tab rename is
+//   best effort and the foreground process may be the sandbox's). A worker whose kind is not
+//   known is nested but not colored; its name is its task id.
 // - First mate: its launcher sets a variable (CC_LAUNCHER=ccf, AGF_LAUNCHER=agf) or its
 //   profile (PI_CODING_AGENT_DIR=~/.config/firstmate/pi for pif), read from the foreground
 //   process's environment (only the keys in CHIAVI). All three launchers start in the
@@ -38,6 +42,36 @@ export const PROFILI = [
 ];
 
 export const TASK = "firstmate.task", CASA = "firstmate.home";
+
+// The task id in firstmate.task (`fm-<id>`), or null when it isn't a plain id.
+export function taskDi(t) {
+  const m = /^fm-(.+)$/.exec(String(t?.labels?.[TASK] ?? ""));
+  return m && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(m[1]) && !m[1].includes("..") ? m[1] : null;
+}
+
+// The task's record in a firstmate home, or null.
+export const percorsoMeta = (casaFm, task) => (typeof casaFm === "string" && casaFm.startsWith("/") && task
+  ? `${casaFm.replace(/\/+$/, "")}/state/${task}.meta` : null);
+
+// A state/<id>.meta record (key=value lines) as an object.
+export function leggiMeta(testo) {
+  if (typeof testo !== "string") return null;
+  const m = {};
+  for (const r of testo.split("\n")) {
+    const i = r.indexOf("=");
+    if (i > 0) m[r.slice(0, i)] = r.slice(i + 1);
+  }
+  return m;
+}
+
+// ship or scout from the record of the worker with this code; null when the record names another
+// terminal (an old record for the same task id) or another kind (secondmate).
+export function tipoMeta(meta, codice) {
+  if (!meta) return null;
+  const terminale = meta.hc_terminal ?? (meta.window?.includes(":") ? meta.window.split(":").pop() : null);
+  if (terminale && terminale !== codice) return null;
+  return meta.kind === "ship" || meta.kind === "scout" ? meta.kind : null;
+}
 
 // `grep -z` output (NUL-separated KEY=value records) as an object of the keys in CHIAVI.
 export function leggiAmbiente(testo) {
@@ -123,14 +157,15 @@ export const cartellaDi = (t) => t?.foreground?.cwd ?? t?.cwd ?? null;
 export const programmaDi = (t) => t?.program?.key ?? null;
 export const lavoratore = (t) => Boolean(t?.labels?.[TASK] && t?.labels?.[CASA]);
 
-// The name firstmate gave a worker: `--name <name>` in what runs in it, else its app tab's name.
+// The name firstmate gave a worker (`cm ...`, `sc ...`): `--name <name>` in what runs in it, else
+// its app tab's name when the tab was renamed; else null.
 export function nomeLavoro(t, nomeScheda = null) {
   const argv = Array.isArray(t?.foreground?.argv) ? t.foreground.argv : [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--name" && typeof argv[i + 1] === "string") return argv[i + 1];
     if (typeof argv[i] === "string" && argv[i].startsWith("--name=")) return argv[i].slice(7);
   }
-  return typeof nomeScheda === "string" && nomeScheda ? nomeScheda : null;
+  return tipoLavoro(nomeScheda) ? nomeScheda : null;
 }
 
 // ship or scout from that name (fm_backend_hc_worker_name: "cm ..." or "sc ..."), else null.
@@ -162,18 +197,22 @@ export function tipoAmbiente(env, programma, casa) {
 /**
  * Every live terminal's kind, and the workers each first mate has.
  * terminali: terminals(); ambienti: Map address -> env (leggiAmbiente) or null when not read;
- * schede: Map tab id -> tab name (the app tabs firstmate renames); casa: home().
- * Returns { tipi: Map address -> kind, nomi: Map address -> worker name, sotto: Map first mate
- * address -> [worker addresses], capo: Map worker address -> first mate address }.
+ * schede: Map tab id -> tab name (the app tabs firstmate renames; remote ids with machine/);
+ * casa: home(); meta: Map worker address -> its record (leggiMeta) or null when not read.
+ * Returns { tipi: Map address -> kind, nomi: Map address -> worker name (firstmate's, else the
+ * task id), sotto: Map first mate address -> [worker addresses], capo: Map worker address ->
+ * first mate address, percorsi: Map worker address -> its record's path in the first mate's home }.
  */
-export function classifica(terminali, ambienti, schede, casa) {
+export function classifica(terminali, ambienti, schede, casa, meta = new Map()) {
   const vivi = (terminali ?? []).filter((t) => t && t.state !== "finished" && typeof t.address === "string");
-  const tipi = new Map(), nomi = new Map(), sotto = new Map(), capo = new Map();
+  const tipi = new Map(), nomi = new Map(), sotto = new Map(), capo = new Map(), percorsi = new Map();
   for (const t of vivi) {
     if (lavoratore(t)) {
-      const nome = nomeLavoro(t, schede?.get(t.labels["herdr.tab"]) ?? null);
-      if (nome) nomi.set(t.address, nome);
-      const tipo = tipoLavoro(nome);
+      const m = macchinaDi(t), scheda = t.labels["herdr.tab"];
+      const nome = nomeLavoro(t, schede?.get(m ? `${m}/${scheda}` : scheda) ?? schede?.get(scheda) ?? null);
+      const etichetta = nome ?? taskDi(t);
+      if (etichetta) nomi.set(t.address, etichetta);
+      const tipo = tipoMeta(meta?.get(t.address) ?? null, codiceDi(t)) ?? tipoLavoro(nome);
       if (tipo) tipi.set(t.address, tipo);
       continue;
     }
@@ -202,21 +241,27 @@ export function classifica(terminali, ambienti, schede, casa) {
     if (!scelto) continue;
     tipi.set(scelto.address, "firstmate");
     sotto.set(scelto.address, [...(sotto.get(scelto.address) ?? []), ...lavori]);
-    for (const a of lavori) capo.set(a, scelto.address);
+    for (const a of lavori) {
+      capo.set(a, scelto.address);
+      const p = percorsoMeta(cartellaDi(scelto), taskDi(vivi.find((t) => t.address === a)));
+      if (p) percorsi.set(a, p);
+    }
   }
-  return { tipi, nomi, sotto, capo };
+  return { tipi, nomi, sotto, capo, percorsi };
 }
 
-// The theme color for a kind: the bright ANSI colors on a dark theme, the normal ones on a light
-// one (readable on the transparent background either way), or null (the normal color).
+// A kind's color: saturated colors of their own (no theme has an orange, and its ANSI colors can be
+// pale), a lighter one on a dark theme and a deeper one on a light theme, so they read on the
+// transparent background either way. Scout light blue and ship orange as firstmate colors them,
+// meta red; first mate violet and lounge green apart from those. null: the normal color.
 export const COLORI = {
-  firstmate: ["ansi13", "ansi5"], // magenta
-  ship: ["ansi11", "ansi3"], // yellow, firstmate's orange
-  scout: ["ansi12", "ansi4"], // blue, as firstmate colors scouts
-  meta: ["ansi14", "ansi6"], // cyan
-  lounge: ["ansi10", "ansi2"], // green
+  firstmate: ["#c77dff", "#7b2cbf"], // violet
+  ship: ["#ff8c1a", "#d9480f"], // orange
+  scout: ["#3ec5ff", "#0077b6"], // light blue
+  meta: ["#ff4d4d", "#c9184a"], // red
+  lounge: ["#40d97a", "#0f8a2f"], // green
 };
-export function coloreTipo(tema, tipo, scuro = true) {
+export function coloreTipo(_tema, tipo, scuro = true) {
   const c = COLORI[tipo];
-  return c ? tema?.[c[scuro ? 0 : 1]] ?? null : null;
+  return c ? c[scuro ? 0 : 1] : null;
 }

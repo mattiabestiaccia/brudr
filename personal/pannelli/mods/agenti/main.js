@@ -10,10 +10,13 @@
 // - a third way to list them, Grouped by machine, beside Priority and Grouped by space.
 // The kind needs a few environment variables of each agent's process (tipi.js CHIAVI): they
 // are read once per process with `grep -z` on /proc/<pid>/environ, only those keys.
+// A worker's kind comes from its task's record in its first mate's home (tipi.js), read once.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, home, settings } from "herdr";
-import { classifica, coloreTipo, codiceDi, macchinaDi, leggiAmbiente, MOTIVO } from "./tipi.js";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, home, settings, readTextFile } from "herdr";
+import { classifica, coloreTipo, codiceDi, macchinaDi, leggiAmbiente, leggiMeta, MOTIVO } from "./tipi.js";
+
+const RILEGGI_MS = 30000; // a record not found yet is read again after this
 
 const SORT = "agenti.sort"; // not the shipped mod's key: brudr-verticale keeps its own choice
 
@@ -101,6 +104,9 @@ export default class Agents extends View {
     // The environment keys of each agent's process (tipi.js), by address: { pid, env }; env null
     // while being read or when it can't be (no /proc, another machine unreachable).
     this.ambienti = new Map();
+    // Each worker's task record (tipi.js), by address: { path, meta, at }; meta null while being
+    // read or when it couldn't be (read again after RILEGGI_MS).
+    this.mete = new Map();
     this.host = null; // this computer's name, for its sessions' machine
     cx.spawn(async (cx) => {
       const r = await exec("uname", ["-n"], { timeout: 5000 }).catch(() => null);
@@ -137,8 +143,27 @@ export default class Agents extends View {
   classifica(all) {
     const schede = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab.name]));
     const env = new Map([...this.ambienti].map(([a, x]) => [a, x.env]));
-    this.info = classifica(all, env, schede, home());
+    const mete = new Map([...this.mete].map(([a, x]) => [a, x.meta]));
+    this.info = classifica(all, env, schede, home(), mete);
     this.scuro = settings()?.dark !== false;
+  }
+
+  // Reads the task record of every nested worker not read yet, on the first mate's machine.
+  leggiMete(cx) {
+    const ora = Date.now();
+    for (const [address, path] of this.info?.percorsi ?? []) {
+      const x = this.mete.get(address);
+      if (x?.path === path && (x.meta || x.leggendo || ora - x.at < RILEGGI_MS)) continue;
+      this.mete.set(address, { path, meta: null, at: ora, leggendo: true });
+      const on = macchinaDi({ address });
+      cx.spawn(async (cx) => {
+        const testo = await readTextFile(path, on ? { on } : undefined).catch(() => null);
+        if (this.mete.get(address)?.path !== path) return;
+        const meta = leggiMeta(testo);
+        this.mete.set(address, { path, meta, at: Date.now(), leggendo: false });
+        if (meta) cx.notify();
+      });
+    }
   }
 
   // The name's color for a session's kind, or the normal one.
@@ -297,6 +322,7 @@ export default class Agents extends View {
     const all = terminals();
     this.leggiAmbienti(cx, all);
     this.classifica(all);
+    this.leggiMete(cx);
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();
