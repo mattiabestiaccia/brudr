@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Writes the machine logos of the spazi mod in their colors: each original's shape (its alpha)
+# filled with the machine's color from mods/spazi/macchine.js, scaled to 64 px.
+# Usage: personal/pannelli/tingi-loghi
+# Needs node and ImageMagick (magick or convert). Same input, same bytes: no dates in the PNG.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+mods="$here/mods"
+if command -v magick >/dev/null; then im=(magick); else im=(convert); fi
+
+node --input-type=module -e '
+const { MACCHINE } = await import(process.argv[1]);
+for (const m of Object.values(MACCHINE)) console.log([m.originale, m.logo, m.colore].join("\t"));
+' "file://$mods/spazi/macchine.js" | while IFS=$'\t' read -r originale logo colore; do
+    "${im[@]}" "$mods/${originale#mods/}" -alpha on -fill "$colore" -colorize 100 \
+        -resize 64x64 -strip -define png:exclude-chunks=date,time "$mods/${logo#mods/}"
+    echo "${logo#mods/} ($colore)"
+done

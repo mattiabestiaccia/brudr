@@ -33,7 +33,8 @@ column and its stack keep their ids, so the mod's keeper and repairs work unchan
 
 brudr-verticale-2 ("brudr verticale 2") is brudr-pannelli with one sidebar, which ctrl-shift-b
 shows and hides (its id stays "sidebar"): sidebar | work. No brand row (logo, search), no footer
-(Settings, Add machine), no tab bar, no status bar. The sidebar, from the top: Spaces; Agents with
+(Settings, Add machine), no tab bar, no status bar. The sidebar, from the top: Spaces with the spazi
+mod (machine headers with the logo and color of Omarchy and the Mac); Agents with
 the agenti mod (workers under their first mate, colors by kind, grouped by machine too); the tabs
 and the panel buttons ("sidebar-schede", mod pannelli with props.laterale, its only pannelli block);
 two icons for machine, folder and branch, and for settings, palette and search ("sidebar-icone",
@@ -163,7 +164,7 @@ ICONE_LATERALI_PX = 40
 def verticale2(pannelli):
     """brudr-verticale-2 from the tree crea() made."""
     d = copy.deepcopy(pannelli)
-    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status"), ("agents", "agents"),
+    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status"), ("spaces", "spaces"), ("agents", "agents"),
                      ("brand", "workspace-chrome"), ("sidebar-footer", "workspace-chrome")):
         trovati = [n for n in nodi(d) if n.get("id") == id_]
         if len(trovati) != 1 or (trovati[0].get("content") or {}).get("mod") != mod:
@@ -183,6 +184,8 @@ def verticale2(pannelli):
     teste[0]["position"] = TESTATA
     agenti = [n for n in nodi(d) if n.get("id") == "agents"][0]
     agenti["content"]["mod"] = "agenti"
+    spazi = [n for n in nodi(d) if n.get("id") == "spaces"][0]
+    spazi["content"]["mod"] = "spazi"
     for id_ in ("tabs", "status", "brand", "sidebar-footer"):
         togli(d, id_)
     lati = sidebar[0]["children"]
