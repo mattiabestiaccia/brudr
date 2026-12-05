@@ -24,6 +24,9 @@ sidebar ("barra-schede", mod pannelli with props.verticale, 200 px, a 44 px rail
 the status bar into the sidebar, as a block ("sidebar-stato", mod stato-laterale) just above
 its footer (Settings, Add machine: the shipped workspace-chrome mod, which stays as it is):
 sidebar (with the status at the bottom) | tabs and panels | work.
+Its pane headers (the shipped pane mod: program, name, folder) sit at the bottom of each pane
+instead of the top: the tab block's pane.header.position is "bottom" (TESTATA), which brudr
+and the pane mod already support; brudr-pannelli keeps them at the top.
 The pannelli mod stays in exactly one block: it also keeps the panels' terminals. The panel
 column and its stack keep their ids, so the mod's keeper and repairs work unchanged.
 """
@@ -95,6 +98,7 @@ TITOLO_VERTICALE = "brudr verticale"
 BARRA_SCHEDE = "barra-schede"  # BARRA in mods/pannelli/blocchi.js
 STATO = "sidebar-stato"
 STATO_PX = 122  # four rows of 28 px (machine, branch, agents, commands), padding and a border
+TESTATA = "bottom"  # where brudr-verticale draws each pane's header
 
 
 def togli(n, id_):
@@ -123,6 +127,11 @@ def verticale(pannelli):
     piede = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-footer"]
     if figli[sidebar[0]].get("type") != "column" or len(piede) != 1:
         raise ValueError("the sidebar must be a column with its footer (id sidebar-footer)")
+    teste = [n["content"]["pane"]["header"] for n in nodi(d)
+             if (n.get("content") or {}).get("tab") and isinstance(((n["content"].get("pane") or {}).get("header")), dict)]
+    if len(teste) != 1:
+        raise ValueError("the source must have exactly one tab block with a pane header")
+    teste[0]["position"] = TESTATA
     togli(d, "tabs")
     togli(d, "status")
     stato = {"id": STATO, "type": "block", "size": {"px": STATO_PX}, "content": {"mod": "stato-laterale"}}
