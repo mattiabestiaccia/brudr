@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """crea-layout: the brudr-pannelli layout, made from a copy of herdr-transparent,
-and optionally brudr-verticale, the same layout with its two bars as columns.
+and optionally brudr-verticale, the same layout with its two bars as columns, and
+brudr-verticale-2, the same layout with one sidebar.
 
-Usage: crea-layout <herdr-transparent.json> <brudr-pannelli.json> [<brudr-verticale.json>]
+Usage: crea-layout <herdr-transparent.json> <brudr-pannelli.json> [<brudr-verticale.json> [<brudr-verticale-2.json>]]
 
 Same window as the source (look, transparency, sidebar, status), with two changes:
 - the right panel's stack "panel-body": six named terminal blocks, one native
@@ -29,6 +30,15 @@ instead of the top: the tab block's pane.header.position is "bottom" (TESTATA), 
 and the pane mod already support; brudr-pannelli keeps them at the top.
 The pannelli mod stays in exactly one block: it also keeps the panels' terminals. The panel
 column and its stack keep their ids, so the mod's keeper and repairs work unchanged.
+
+brudr-verticale-2 ("brudr verticale 2") is brudr-pannelli with one sidebar, which ctrl-shift-b
+shows and hides (its id stays "sidebar"): sidebar | work. No brand row (logo, search), no footer
+(Settings, Add machine), no tab bar, no status bar. The sidebar, from the top: Spaces with the spazi
+mod (machine headers with the logo and color of Omarchy and the Mac); Agents with
+the agenti mod (workers under their first mate, colors by kind, grouped by machine too); the tabs
+and the panel buttons ("sidebar-schede", mod pannelli with props.laterale, its only pannelli block);
+two icons for machine, folder and branch, and for settings, palette and search ("sidebar-icone",
+mod stato-icone). Pane headers at the bottom, as in brudr-verticale.
 """
 import copy
 import json
@@ -144,6 +154,51 @@ def verticale(pannelli):
     return d
 
 
+TITOLO_VERTICALE_2 = "brudr verticale 2"
+SCHEDE_LATERALI = "sidebar-schede"  # LATERALE in mods/pannelli/blocchi.js
+SCHEDE_LATERALI_PX = 220  # header, about four tabs, one row of panel icons
+ICONE_LATERALI = "sidebar-icone"
+ICONE_LATERALI_PX = 40
+
+
+def verticale2(pannelli):
+    """brudr-verticale-2 from the tree crea() made."""
+    d = copy.deepcopy(pannelli)
+    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status"), ("spaces", "spaces"), ("agents", "agents"),
+                     ("brand", "workspace-chrome"), ("sidebar-footer", "workspace-chrome")):
+        trovati = [n for n in nodi(d) if n.get("id") == id_]
+        if len(trovati) != 1 or (trovati[0].get("content") or {}).get("mod") != mod:
+            raise ValueError(f"the source must have exactly one block {id_} with mod {mod}")
+    figli = d.get("children", [])
+    sidebar = [c for c in figli if c.get("id") == "sidebar"]
+    if d.get("type") != "row" or len(sidebar) != 1 or sidebar[0].get("type") != "column":
+        raise ValueError("the source must be a row with the sidebar column among its children")
+    lati = sidebar[0].get("children", [])
+    liste = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-lists"]
+    if len(liste) != 1:
+        raise ValueError("the sidebar must have its lists (id sidebar-lists)")
+    teste = [n["content"]["pane"]["header"] for n in nodi(d)
+             if (n.get("content") or {}).get("tab") and isinstance(((n["content"].get("pane") or {}).get("header")), dict)]
+    if len(teste) != 1:
+        raise ValueError("the source must have exactly one tab block with a pane header")
+    teste[0]["position"] = TESTATA
+    agenti = [n for n in nodi(d) if n.get("id") == "agents"][0]
+    agenti["content"]["mod"] = "agenti"
+    spazi = [n for n in nodi(d) if n.get("id") == "spaces"][0]
+    spazi["content"]["mod"] = "spazi"
+    for id_ in ("tabs", "status", "brand", "sidebar-footer"):
+        togli(d, id_)
+    lati = sidebar[0]["children"]
+    dopo = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-lists"][0] + 1
+    lati[dopo:dopo] = [
+        {"id": SCHEDE_LATERALI, "type": "block", "size": {"px": SCHEDE_LATERALI_PX},
+         "content": {"mod": "pannelli", "props": {"laterale": True}}},
+        {"id": ICONE_LATERALI, "type": "block", "size": {"px": ICONE_LATERALI_PX}, "content": {"mod": "stato-icone"}},
+    ]
+    d["title"] = TITOLO_VERTICALE_2
+    return d
+
+
 def crea(sorgente):
     d = copy.deepcopy(sorgente)
     if sostituisci(d, stack()) != 1:
@@ -170,15 +225,18 @@ def scrivi(d, percorso):
 
 
 def main(argv):
-    if len(argv) not in (3, 4):
+    if len(argv) not in (3, 4, 5):
         sys.stderr.write(__doc__)
         return 64
     with open(argv[1], encoding="utf-8") as f:
         d = crea(json.load(f))
-    v = verticale(d) if len(argv) == 4 else None  # both made before either is written
+    v = verticale(d) if len(argv) >= 4 else None  # all made before any is written
+    v2 = verticale2(d) if len(argv) == 5 else None
     scrivi(d, argv[2])
     if v is not None:
         scrivi(v, argv[3])
+    if v2 is not None:
+        scrivi(v2, argv[4])
     return 0
 
 

@@ -7,6 +7,10 @@
 // With props.verticale (the layout brudr-verticale) it draws the same bar as a column
 // left of the work area (see verticale below); the keeper is the same. A layout has one
 // pannelli block, always shown: two would be two keepers, a hidden one none.
+// With props.laterale (the layout brudr-verticale-2) it draws the tabs and the panel buttons
+// (icons) as a section at the bottom of the sidebar (see laterale below). That block is in the
+// sidebar, which ctrl-shift-b hides: a copy keeps running while hidden once it has shown, so the
+// keeper only waits when the window opens with the sidebar already hidden.
 //
 // Browser is a regular web block with no core terminal, Revisioni a mod block (mod
 // revisioni, with its web view revisioni-web): neither needs the core. The other children of
@@ -31,7 +35,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, window, settings, nextCommand, setShared, props } from "herdr";
-import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, nomeDi, pannelloDi, terminale, trova, ripara } from "./blocchi.js";
+import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara } from "./blocchi.js";
 import { SCHEDE, ELENCO, schedaDi, apriScheda } from "./schede.js";
 import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, NOME_VALIDO } from "./nuove.js";
 
@@ -567,6 +571,10 @@ export default class Pannelli extends View {
     const finestra = (el) => el.when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
       .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
       .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+    if (props()?.laterale) {
+      return this.laterale({ t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
+        acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova, larghezza: trova(root, SIDEBAR)?.size?.px });
+    }
     if (props()?.verticale) {
       return this.verticale({ t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
         acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova, finestra, larghezza: trova(root, BARRA)?.size?.px });
@@ -652,6 +660,64 @@ export default class Pannelli extends View {
       .child(testa)
       .child(schede)
       .child(pannelli)
+      .when(Boolean(msg), el => el.child(errore()));
+  }
+
+  // The section of brudr-verticale-2 (props.laterale), at the bottom of the sidebar: a header with
+  // "+", the active space's tabs (the wheel scrolls them), then the panel buttons as a row of icons
+  // that wraps. On the sidebar's rail (under RAIL px) one column of icons: tabs, "+", panels.
+  // Every icon is flex_none (see verticale).
+  laterale(d) {
+    const { t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
+      acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova } = d;
+    const binario = binarioLaterale(d.larghezza);
+    const scheda = (c, i) => {
+      const program = programma(c), name = nome(c, program), mostrato = c.zoomed ? `${name} Z` : name;
+      if (binario) {
+        const segno = program?.icon ? icona(program, 16).flex_none() : div().text_size(12).font_semibold().child((name.trim()[0] ?? "?").toUpperCase());
+        return eventi(colori(segui(div().id(`tab-${c.id}`).relative().size(32).flex_none().flex().items_center().justify_center().rounded(7), i), c), c, i)
+          .tooltip(mostrato)
+          .child(segno)
+          .when(c.status === "working", el => el.child(div().absolute().top(1).right(1).child(gira(9))))
+          .when(attende(c), el => el.child(div().absolute().top(3).right(3).size(6).rounded(3).bg(t[c.status])));
+      }
+      return eventi(colori(segui(h_flex().id(`tab-${c.id}`).h(28).flex_none().px(8).gap(7).rounded(7).items_center().text_size(12.8), i), c), c, i)
+        .tooltip(mostrato)
+        .when(Boolean(program?.icon), el => el.child(icona(program, 14).flex_none()))
+        .child(div().flex_1().min_w(0).truncate().child(mostrato))
+        .when(c.status === "working", el => el.child(gira(12)))
+        .when(attende(c), el => el.child(div().size(6).rounded(3).flex_none().bg(t[c.status])))
+        .when(c.active, el => el.child(chiudi(c).flex_none()));
+    };
+    const piu = button("tab-new", svg("mods/workspace-chrome/plus.svg").size(14).flex_none(), nuova).tooltip("Nuova scheda");
+    const pulsante = (p) => colorePulsante(div().id(`pannello-${p.child}`).relative().size(28).flex_none().flex().items_center().justify_center().rounded(6), p)
+      .tooltip(p.nome)
+      .child(svg(ICONE[p.child]).size(15).flex_none())
+      .when(nuoveRevisioni(p), el => el.child(div().absolute().top(3).right(3).child(pallinoRevisioni())))
+      .when(Boolean(p.privato), el => el.child(div().absolute().bottom(4).right(4).child(pallinoPrivato(p))));
+    const errore = () => binario
+      ? h_flex().id("pannelli-errore").flex_none().justify_center().mb(6).text_size(13).font_semibold().text_color(t.blocked).tooltip(msg).child("!")
+      : div().id("pannelli-errore").flex_none().mx(16).mb(6).text_size(11).text_color(t.blocked).truncate().tooltip(msg).child(msg);
+    const radice = v_flex().size_full().min_w(0).min_h(0).bg(t.chrome).border_t(1).border_color(t.border)
+      .on_mouse_up("left", () => { this.pressed = null; });
+    const segui_ = (el) => el.on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } });
+    if (binario) {
+      return radice
+        .child(segui_(v_flex().id("tab-scroll").flex_1().min_h(0).py(4).gap(2).items_center().overflow_y_scrollbar().track_scroll(this.scroll))
+          .children(shown.map(scheda))
+          .child(piu)
+          .child(v_flex().id("barra-pannelli").flex_none().mt(4).pt(4).gap(2).items_center().border_t(1).border_color(t.border)
+            .children(PANNELLI.map(pulsante))))
+        .when(Boolean(msg), el => el.child(errore()));
+    }
+    return radice
+      .child(h_flex().id("schede-testa").h(34).flex_none().pl(16).pr(10).pt(6).items_center().justify_between()
+        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Schede"))
+        .child(piu))
+      .child(segui_(v_flex().id("tab-scroll").flex_1().min_h(0).px(8).gap(2).overflow_y_scrollbar().track_scroll(this.scroll))
+        .children(shown.map(scheda)))
+      .child(h_flex().id("barra-pannelli").flex_none().flex_wrap().px(8).py(6).gap(2).border_t(1).border_color(t.border)
+        .children(PANNELLI.map(pulsante)))
       .when(Boolean(msg), el => el.child(errore()));
   }
 }
