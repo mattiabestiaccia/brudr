@@ -14,17 +14,29 @@
 //   the executor as `pr-revisione-clic nota`: they wait in the review's events for an agent.
 // - Nothing here answers nextCommand(): `herdr-app do revisioni.<anything>` reaches no
 //   code, so no key, script or agent can start an operation; only a click can.
+// - With the open PRs the executor read from GitHub (elenco's `aperte`), the list has a second
+//   group, «Da preparare»: a PR with no review opens a short card (its data, its description,
+//   «Apri su GitHub», «Prepara»), with no operation (operations need a signed view). «Prepara»
+//   opens a space on the active space's machine with its most picked agent, whose first message
+//   carries only the PR's address. Without `aperte` the list is as it always was.
+// - More machines: the reviews of every connected machine where pr-revisione-ai answers are in
+//   the same list, each with its machine. A review lives where it was prepared: its page is read
+//   there (`readTextFile` with `on`, again every few seconds, since `watchFolder` is here only),
+//   and its operations and notes go to that machine's executor (`pr-revisione-clic` with `on`),
+//   which does them with its own token. This machine's calls stay as they were.
 // - V1 prototype for comparison: «Lavish» shows the same review's Lavish session in the
 //   web block `revisioni-web` of the panel stack, by rewriting that block's URL in the
 //   layout file (a web block has no API: a new URL recreates the view).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window } from "herdr";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
+import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window, spaces, knownAgents, machines } from "herdr";
 import {
   STATI, coloreTono, IMMAGINE, MAX_IMMAGINI, ATTESA_S, leggiElenco, leggiPagina, albero, sezioneScelta,
   elementoCarta, paragrafi, cella, piano, operazioni, offerte, statoDopo, argomentiClic, leggiRisposta, rigaEsito,
   parseDiff, statoFile, titoloSenzaNumero, senzaTab, portaLavish, urlLavish, conUrl, trova, testoErrore,
   parole, paletteRevisione, tinta, conAlfa, mescola, tonoCarta, avvisoTesta, tabellaSenzaTesta, larghezzaCarta, colonneTabella, paroleLarga, ETICHETTA,
+  daPreparare, chiavePr, urlPr, messaggioPrepara, agenteDa, descrizioneSicura, quanto,
+  argomentiRemoti, macchineRemote, chiaveRevisione, unisciFonti, nomeRemoto, COPIA_IMMAGINE, DOVE_IMMAGINE,
 } from "./dati.js";
 
 const STACK = "panel-body", PANEL = "panel", BLOCCO = "revisioni", WEB = "revisioni-web";
@@ -41,9 +53,14 @@ const icona = (nome) => `mods/revisioni/icone/${nome}.svg`;
 const ehLinux = () => window()?.platform === "linux";
 const bin = (nome) => ehLinux() ? `${home()}/.local/bin/${nome}` : `${home()}/bin/${nome}`;
 const OPEN = () => ehLinux() ? "/usr/bin/xdg-open" : "/usr/bin/open";
+// The voice of a card: say on the Mac; on Linux spd-say, and the button stays hidden until it is installed.
+const LETTORE_LINUX = "spd-say";
 // The purple dot (a PR review is not opened in Bruvish by the agent, brudr marks it): the pannelli mod works out the new reviews and publishes their names
 // in NUOVE; this mod tells it, in APERTA, which review the panel shows, so it counts as seen.
 const NUOVE = "revisioni.nuove", APERTA = "revisioni.aperta";
+// Another machine's review is read again every RILEGGI_MS while shown, its list every ELENCO_MS
+// while the list is shown: watchFolder sees this machine only.
+const RILEGGI_MS = 3000, ELENCO_MS = 30000;
 
 export default class Revisioni extends View {
   init(_props, cx) {
@@ -54,35 +71,79 @@ export default class Revisioni extends View {
     this.conferma = null; this.inCorso = null; this.esito = null; this.statoEsito = null; this.usata = null;
     this.nota = null; this.immagini = []; this.mandaNota = false; this.menu = false;
     this.allargato = false; this.prima = null; this.mostrato = false;
+    this.pr = null; this.preparando = false; // the short card of an open PR with no review
+    this.fonti = new Map(); // "" (here) or machine -> { macchina, elenco, stato }: the last list of each
+    this.lettore = ehLinux() ? null : "/usr/bin/say"; // null: no reader found (yet)
     this.linea = InputState.new({ placeholder: "" });
     this.testo = TextareaState.new({ placeholder: "", rows: 3 });
     this.testoNota = TextareaState.new({ placeholder: "La nota per l'agente", rows: 3 });
     this.testo.set_auto_grow(3, 8);
     this.testoNota.set_auto_grow(3, 8);
     this.caricaElenco(cx);
+    this.cercaLettore(cx);
     this.guarda(cx);
     // Only while the panel is widened: puts the width back once the review is not shown.
     cx.timer.every(2000, () => { if (this.allargato) this.adegua(); });
+    cx.timer.every(RILEGGI_MS, (cx) => {
+      if (this.modo === "revisione" && this.r?.macchina) cx.spawn(async (cx) => { await this.rileggi(cx); cx.notify(); });
+    });
+    cx.timer.every(ELENCO_MS, (cx) => {
+      // machines() each time: a machine connected after the start joins the list too.
+      if (this.modo === "elenco" && this.mostrato && macchineRemote(machines()).some((m) => m.raggiungibile)) this.caricaElenco(cx);
+    });
+  }
+
+  // On Linux, the voice button shows once a reader is installed: looked for at start and when a review opens.
+  cercaLettore(cx) {
+    if (this.lettore || !ehLinux()) return;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("sh", ["-c", 'command -v "$1"', "sh", LETTORE_LINUX], { timeout: 10000 });
+        if (r?.code === 0 && String(r.stdout ?? "").trim()) { this.lettore = LETTORE_LINUX; cx.notify(); }
+      } catch { /* no reader: the button stays hidden */ }
+    });
+  }
+
+  // A pr-revisione program: here as it always was, on another machine through the wrapper (dati.js INVOLUCRO).
+  lancia(macchina, nome, args, timeout) {
+    return macchina ? exec("sh", argomentiRemoti(nome, args), { on: macchina, timeout }) : exec(bin(nome), args, { timeout });
   }
 
   // ---- data
 
+  // This machine and every other connected machine, at the same time. A machine that fails keeps
+  // its last list and says so; one where pr-revisione-ai is not there is not a source.
   caricaElenco(cx) {
     if (this.caricando) return;
     this.caricando = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec(bin("pr-revisione-ai"), ["elenco", "--json", "--limit", "50"], { timeout: 30000 });
-        const e = leggiElenco(r);
-        if (e.errore) this.erroreElenco = e.errore;
-        else { this.elenco = e; this.erroreElenco = null; }
-      } catch (e) {
-        this.erroreElenco = testoErrore(e, "pr-revisione-ai elenco non è partito");
+        const altre = macchineRemote(machines());
+        for (const k of [...this.fonti.keys()]) if (k && !altre.some((m) => m.nome === k)) this.fonti.delete(k);
+        await Promise.all([this.leggiFonte(null), ...altre.map((m) => this.leggiFonte(m))]);
+        const unito = unisciFonti([this.fonti.get(""), ...altre.map((m) => this.fonti.get(m.nome))]);
+        if (unito) this.elenco = unito;
       } finally {
         this.caricando = false;
         cx.notify();
       }
     });
+  }
+
+  async leggiFonte(m) {
+    const macchina = m?.nome ?? null, k = macchina ?? "", prima = this.fonti.get(k);
+    const fallita = (stato) => this.fonti.set(k, { macchina, elenco: prima?.elenco ?? null, stato });
+    if (m && !m.raggiungibile) { fallita("non raggiungibile"); return; }
+    try {
+      const r = await this.lancia(macchina, "pr-revisione-ai", ["elenco", "--json", "--limit", "50"], 30000);
+      if (macchina && r?.code === 127) { this.fonti.delete(k); return; }
+      const e = leggiElenco(r);
+      if (e.errore) { fallita(e.errore); if (!macchina) this.erroreElenco = e.errore; }
+      else { this.fonti.set(k, { macchina, elenco: e, stato: "ok" }); if (!macchina) this.erroreElenco = null; }
+    } catch (e) {
+      fallita(macchina ? "non raggiungibile" : testoErrore(e, "pr-revisione-ai elenco non è partito"));
+      if (!macchina) this.erroreElenco = testoErrore(e, "pr-revisione-ai elenco non è partito");
+    }
   }
 
   // The executor rewrites pagina.json after every operation (from here or from Lavish):
@@ -93,7 +154,7 @@ export default class Revisioni extends View {
       for (;;) {
         let cambiati;
         try { cambiati = await watchFolder(dir); } catch { await cx.sleep(10000); continue; }
-        if (this.modo === "revisione" && this.r?.cartella
+        if (this.modo === "revisione" && this.r?.cartella && !this.r.macchina
           && cambiati.some((p) => p === dir || p.startsWith(`${this.r.cartella}/pagina.json`) || p === this.r.cartella)) {
           await this.rileggi(cx);
         } else if (this.modo === "elenco") {
@@ -108,7 +169,7 @@ export default class Revisioni extends View {
     const r = this.r;
     if (!r) return;
     const file = r.pagina_json || `${r.cartella}/pagina.json`;
-    const testo = await readTextFile(file).catch(() => null);
+    const testo = await (r.macchina ? readTextFile(file, { on: r.macchina }) : readTextFile(file)).catch(() => null);
     if (this.r !== r || testo === this.testoPagina) return;
     const p = leggiPagina(testo);
     const prima = this.testoPagina;
@@ -125,7 +186,7 @@ export default class Revisioni extends View {
 
   // Tells the pannelli mod which review the panel shows (it marks it seen, and the dot goes out).
   annuncia() {
-    if (this.r?.nome) setShared(APERTA, { nome: this.r.nome, n: `${Date.now()}-${++this.annunci}` }); // n: a new value each time, so the bar sees every ask
+    if (this.r?.nome) setShared(APERTA, { nome: chiaveRevisione(this.r), n: `${Date.now()}-${++this.annunci}` }); // n: a new value each time, so the bar sees every ask
   }
 
   apri(r, cx) {
@@ -134,6 +195,7 @@ export default class Revisioni extends View {
     this.conferma = null; this.esito = null; this.statoEsito = null; this.usata = null; this.nota = null; this.menu = false;
     this.annuncia();
     this.adegua();
+    this.cercaLettore(cx);
     cx.spawn(async (cx) => {
       if (!r.pagina_json) this.errorePagina = "Questa revisione non ha ancora pagina.json: un agente la rifà con pr-revisione-ai genera.";
       else await this.rileggi(cx);
@@ -142,8 +204,14 @@ export default class Revisioni extends View {
     cx.notify();
   }
 
+  // A PR with no review: the short card, with no operation.
+  apriPr(v, cx) {
+    this.modo = "pr"; this.pr = v; this.esito = null;
+    cx.notify();
+  }
+
   torna(cx) {
-    this.modo = "elenco"; this.r = null; this.pagina = null; this.conferma = null; this.nota = null;
+    this.modo = "elenco"; this.r = null; this.pr = null; this.pagina = null; this.conferma = null; this.nota = null; this.esito = null;
     this.adegua();
     this.caricaElenco(cx);
     cx.notify();
@@ -204,7 +272,7 @@ export default class Revisioni extends View {
     cx.spawn(async (cx) => {
       let d;
       try {
-        d = leggiRisposta(await exec(bin("pr-revisione-clic"), args, { timeout: (ATTESA_S + 10) * 1000 }));
+        d = leggiRisposta(await this.lancia(r.macchina, "pr-revisione-clic", args, (ATTESA_S + 10) * 1000));
       } catch (e) {
         d = { ok: false, errore: testoErrore(e, "pr-revisione-clic non è partito") };
       }
@@ -248,7 +316,8 @@ export default class Revisioni extends View {
   cattura(cx) {
     const r = this.r;
     if (!r?.cartella) return;
-    const dir = `${r.cartella}/note`, file = `${dir}/cattura-${Date.now()}.png`;
+    // Another machine's review: the capture is taken here, in the mod's data, and copied there on send.
+    const dir = r.macchina ? `${appHome()}/data/revisioni/catture` : `${r.cartella}/note`, file = `${dir}/cattura-${Date.now()}.png`;
     const linux = ehLinux();
     cx.spawn(async (cx) => {
       try {
@@ -274,18 +343,90 @@ export default class Revisioni extends View {
     const n = this.nota, r = this.r, testo = this.testoNota.value().trim();
     if (!n || !r || this.mandaNota) return;
     if (!testo && !this.immagini.length) { this.esito = { testo: "Scrivi la nota o aggiungi un'immagine.", tono: "giallo" }; cx.notify(); return; }
-    const args = argomentiClic({ tipo: "nota", nome: r.nome, testo, elemento: n.elemento, file: n.file, riga: n.riga, immagini: this.immagini });
     this.mandaNota = true;
     cx.spawn(async (cx) => {
       let d;
-      try { d = leggiRisposta(await exec(bin("pr-revisione-clic"), args, { timeout: 60000 })); }
-      catch (e) { d = { ok: false, errore: testoErrore(e, "pr-revisione-clic non è partito") }; }
+      try {
+        const immagini = r.macchina ? await this.copiaImmagini(r.macchina, this.immagini) : this.immagini;
+        const args = argomentiClic({ tipo: "nota", nome: r.nome, testo, elemento: n.elemento, file: n.file, riga: n.riga, immagini });
+        d = leggiRisposta(await this.lancia(r.macchina, "pr-revisione-clic", args, 60000));
+      } catch (e) { d = { ok: false, errore: testoErrore(e, "pr-revisione-clic non è partito") }; }
       this.mandaNota = false;
       this.esito = rigaEsito(d);
       if (d.ok) { this.nota = null; this.immagini = []; }
       cx.notify();
     });
     cx.notify();
+  }
+
+  // A note's images for another machine's executor: copied there first (hc exec -i, a private
+  // folder), then passed with the path they have there.
+  async copiaImmagini(macchina, percorsi) {
+    const ora = Date.now(), fuori = [];
+    for (const [i, p] of percorsi.entries()) {
+      const nome = nomeRemoto(p, i, ora);
+      await exec("sh", ["-c", COPIA_IMMAGINE, "sh", macchina, nome, p], { timeout: 60000 });
+      const r = await exec("sh", ["-c", DOVE_IMMAGINE, "sh", nome], { on: macchina, timeout: 30000 });
+      const dove = String(r?.stdout ?? "").trim();
+      if (r?.code !== 0 || !dove) throw new Error(`l'immagine ${p.split("/").pop()} non è arrivata su ${macchina}`);
+      fuori.push(dove);
+    }
+    return fuori;
+  }
+
+  // An image of a card: opened here. Another machine's comes over as base64 text, decoded in the mod's data.
+  apriImmagine(r, file) {
+    if (!r?.cartella || !/^[A-Za-z0-9][\w.-]*$/.test(file)) return;
+    if (!r.macchina) { exec(OPEN(), [`${r.cartella}/${file}`]); return; }
+    const dir = `${appHome()}/data/revisioni/immagini`, qui = `${dir}/${r.macchina}-${r.nome}-${file}`;
+    (async () => {
+      try {
+        const b = await exec("sh", ["-c", 'base64 < "$1"', "sh", `${r.cartella}/${file}`], { on: r.macchina, timeout: 60000 });
+        if (b?.code !== 0) throw new Error(testoErrore(b, "lettura non riuscita"));
+        await exec("/bin/mkdir", ["-p", dir]);
+        const testo = `${qui}.b64`;
+        await writeTextFile(testo, b.stdout, await readTextFile(testo).catch(() => null));
+        const d = await exec("sh", ["-c", 'base64 --decode < "$1" > "$2"; c=$?; rm -f "$1"; exit $c', "sh", testo, qui]);
+        if (d?.code !== 0) throw new Error(testoErrore(d, "decodifica non riuscita"));
+        exec(OPEN(), [qui]);
+      } catch (e) {
+        notify({ title: "Revisioni", body: `Immagine da ${r.macchina}: ${String(e?.message ?? e).slice(0, 200)}`, level: "error" });
+      }
+    })();
+  }
+
+  // ---- an open PR with no review: «Prepara» and «Apri su GitHub»
+
+  // A review of this PR is in the list now (prepared since the card opened), or GitHub's list says so.
+  preparata(v) {
+    return Boolean(v?.preparata) || (this.elenco?.revisioni ?? []).some((r) => chiavePr(r) === chiavePr(v));
+  }
+
+  // A click on «Prepara»: a space on the active space's machine, its most picked agent, and the
+  // first message with only the PR's address (title and body are GitHub's text, not trusted).
+  prepara(v, cx) {
+    if (this.preparando || this.preparata(v)) return;
+    const macchina = spaces().find((s) => s.active)?.machine ?? null;
+    this.preparando = true;
+    this.esito = null;
+    cx.spawn(async (cx) => {
+      try {
+        const agente = agenteDa(await knownAgents({ on: macchina }));
+        if (!agente) throw new Error(`nessun agente installato ${macchina ? `su ${macchina}` : "su questo computer"}`);
+        run("space.new", { machine: macchina ?? "", argv: agente.run, task: messaggioPrepara(v) });
+        this.esito = { testo: `Spazio aperto ${macchina ? `su ${macchina} ` : ""}con ${agente.name ?? agente.run[0]}: prepara la revisione.`, tono: "verde" };
+      } catch (e) {
+        this.esito = { testo: `Prepara non è riuscito: ${testoErrore(e, "errore sconosciuto")}`, tono: "rosso" };
+      } finally {
+        this.preparando = false;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  apriGithub(v) {
+    exec(OPEN(), [urlPr(v)]);
   }
 
   // ---- V1: the same review in the panel's web block, on its Lavish session
@@ -324,7 +465,7 @@ export default class Revisioni extends View {
     }
     this.adegua();
     const t = theme();
-    const corpo = this.modo === "revisione" ? this.revisione(cx, t) : this.lista(cx, t);
+    const corpo = this.modo === "revisione" ? this.revisione(cx, t) : this.modo === "pr" && this.pr ? this.schedaPr(cx, t) : this.lista(cx, t);
     return v_flex().id("revisioni").size_full().min_h(0).min_w(0).bg(t.chrome).text_color(t.foreground).text_size(12.5).child(corpo);
   }
 
@@ -372,9 +513,12 @@ export default class Revisioni extends View {
 
   lista(cx, t) {
     const e = this.elenco, righe = e?.revisioni ?? [];
+    const da = e?.aperte ? daPreparare(e.aperte, righe) : null;
     const testa = h_flex().h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().text_size(13).child("Revisioni"))
       .when(Boolean(e), (x) => x.child(div().text_size(11).text_color(t.dim).child(`${e.mostrate} di ${e.totale}`)))
+      .when(Boolean(da), (x) => x.child(div().id("conta-da-preparare").px(6).h(18).flex().items_center().rounded(9).bg(t.raised).border(1).border_color(t.border)
+        .text_size(11).text_color(da.length ? t.ansi3 : t.dim).tooltip("PR aperte su GitHub senza revisione").child(`Da preparare: ${da.length}`)))
       .child(div().flex_1())
       .child(this.bottone("elenco-aggiorna", null, (_e, cx) => this.caricaElenco(cx), t, { icona: "aggiorna", aiuto: "Rileggi l'elenco" }));
     const vuoto = (testo, colore = t.dim) => div().p(14).text_size(12).text_color(colore).child(testo);
@@ -383,31 +527,96 @@ export default class Revisioni extends View {
     else if (!e) contenuto = vuoto("Lettura delle revisioni…");
     else if (!righe.length) contenuto = vuoto("Nessuna revisione preparata. Un agente la prepara con pr-revisione-ai prepara, poi genera.");
     else contenuto = v_flex().p(6).gap(2).children(righe.map((r, i) => this.rigaElenco(r, i, righe, t)));
+    if (da && e) contenuto = v_flex().child(contenuto).child(this.gruppoDaPreparare(da, e, t));
+    const ferme = [...this.fonti.values()].filter((f) => f.macchina && f.stato !== "ok");
     return v_flex().size_full().min_h(0)
       .child(testa)
       .when(Boolean(this.erroreElenco && righe.length), (x) => x.child(div().px(12).py(4).text_size(11).text_color(t.ansi1).child(this.erroreElenco)))
+      .children(ferme.map((f) => div().id(`ferma-${f.macchina}`).px(12).py(4).text_size(11).text_color(t.ansi3)
+        .child(`${f.macchina}: ${f.stato}${f.elenco ? " (ultimo elenco letto)" : ""}`)))
       .child(div().id("elenco-scorri").flex_1().min_h(0).overflow_y_scrollbar().child(contenuto));
   }
 
   rigaElenco(r, i, righe, t) {
     const aperta = r.stato === "aperta" || r.stato === "bozza";
-    const nuova = Array.isArray(shared(NUOVE)) && shared(NUOVE).includes(r.nome);
+    const chiave = chiaveRevisione(r);
+    const nuova = Array.isArray(shared(NUOVE)) && shared(NUOVE).includes(chiave);
     const separa = i > 0 && aperta !== (righe[i - 1].stato === "aperta" || righe[i - 1].stato === "bozza");
     return v_flex().when(separa, (x) => x.mt(8).pt(8).border_t(1).border_color(t.border))
-      .child(h_flex().id(`rev-${r.nome}`).min_h(44).px(10).py(6).gap(10).items_center().rounded(7).cursor_pointer()
+      .child(h_flex().id(`rev-${chiave}`).min_h(44).px(10).py(6).gap(10).items_center().rounded(7).cursor_pointer()
         .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.apri(r, cx))
-        .when(nuova, (x) => x.child(div().id(`nuova-${r.nome}`).size(7).rounded(4).flex_none().bg(t.ansi5).tooltip("Revisione nuova: non l'hai ancora aperta qui")))
+        .when(nuova, (x) => x.child(div().id(`nuova-${chiave}`).size(7).rounded(4).flex_none().bg(t.ansi5).tooltip("Revisione nuova: non l'hai ancora aperta qui")))
         .child(this.badge(r.stato, t))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().truncate().text_size(12.5).text_color(aperta ? t.foreground : t.muted).child(r.titolo || r.nome))
           .child(h_flex().gap(6).text_size(11).text_color(t.dim)
             .child(div().truncate().child(`${r.repo ?? ""}#${r.numero ?? ""}`))
+            .when(Boolean(r.macchina), (x) => x.child(div().id(`macchina-di-${chiave}`).flex_none().px(5).rounded(4).bg(t.raised).tooltip("La macchina dove sta la revisione").child(r.macchina)))
             .when(Boolean(r.pagina_chiusa), (x) => x.child(div().child("pagina chiusa")))))
         .when(r.note_non_lette > 0, (x) => x.child(div().px(6).h(18).flex().items_center().rounded(9).bg(t.raised).border(1).border_color(t.border)
           .text_size(11).text_color(t.ansi3).tooltip("Note non ancora lette da un agente")
           .child(`${r.note_non_lette} ${r.note_non_lette === 1 ? "nota" : "note"}`)))
-        .child(this.bottone(`rev-lavish-${r.nome}`, null, (_e, cx) => this.lavish(r, cx), t,
+        .child(this.bottone(`rev-lavish-${chiave}`, null, (_e, cx) => this.lavish(r, cx), t,
           { icona: "lavish", aiuto: "La stessa revisione nella pagina Lavish (prototipo V1)" })));
+  }
+
+  // The second group: the open PRs on GitHub with no review, with when GitHub was read.
+  gruppoDaPreparare(da, e, t) {
+    const letto = quanto(e.lettoAlle);
+    const proprietari = new Set(da.map((v) => v.repo.split("/")[0]));
+    return v_flex().id("gruppo-da-preparare").p(6).gap(2).mt(4).pt(8).border_t(1).border_color(t.border)
+      .child(h_flex().px(6).pb(4).gap(8).items_center()
+        .child(div().font_semibold().text_size(12).child("Da preparare"))
+        .child(div().text_size(11).text_color(t.dim).child(String(da.length)))
+        .child(div().flex_1())
+        .when(Boolean(letto), (x) => x.child(div().text_size(11).text_color(t.dim).tooltip("Quando l'esecutore ha letto GitHub").child(`GitHub letto ${letto}`))))
+      .when(Boolean(e.erroreAperte), (x) => x.child(div().id("errore-aperte").px(6).pb(4).text_size(11).text_color(t.ansi1).child(e.erroreAperte)))
+      .when(!da.length, (x) => x.child(div().px(6).py(4).text_size(12).text_color(t.dim).child("Nessuna PR aperta senza revisione.")))
+      .children(da.map((v) => this.rigaPr(v, proprietari.size > 1, t)));
+  }
+
+  rigaPr(v, conProprietario, t) {
+    const aggiornata = quanto(v.aggiornata);
+    const nomeRepo = conProprietario ? v.repo : v.repo.split("/")[1];
+    return h_flex().id(`pr-${v.repo.replace("/", "-")}-${v.numero}`).min_h(44).px(10).py(6).gap(10).items_center().rounded(7).cursor_pointer()
+      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.apriPr(v, cx))
+      .child(this.badge(v.bozza ? "bozza" : "aperta", t))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_size(12.5).child(v.titolo || chiavePr(v)))
+        .child(h_flex().gap(6).text_size(11).text_color(t.dim)
+          .child(div().truncate().child(`${nomeRepo}#${v.numero}`))
+          .when(Boolean(v.autore), (x) => x.child(div().truncate().child(v.autore)))
+          .when(Boolean(aggiornata), (x) => x.child(div().flex_none().child(aggiornata)))));
+  }
+
+  // ---- the short card of a PR with no review: data, description, «Apri su GitHub», «Prepara»; no operation
+
+  schedaPr(cx, t) {
+    const v = this.pr, gia = this.preparata(v), aggiornata = quanto(v.aggiornata);
+    const barra = h_flex().h(34).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(this.bottone("indietro", "Revisioni", (_e, cx) => this.torna(cx), t, { icona: "indietro" }))
+      .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(chiavePr(v)));
+    const fatto = (etichetta, valore) => v_flex().gap(1).min_w(0)
+      .child(div().text_size(10.5).text_color(t.dim).child(etichetta)).child(div().text_size(12).child(valore));
+    const testata = v_flex().flex_none().px(14).pt(12).pb(10).gap(8).border_b(1).border_color(t.border)
+      .child(h_flex().gap(12).items_start()
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(paletteRevisione(t).titolo).child(v.titolo || chiavePr(v)))
+        .child(this.badge(v.bozza ? "bozza" : "aperta", t)))
+      .child(h_flex().flex_wrap().gap_x(18).gap_y(6).items_start()
+        .child(fatto("Repository", v.repo)).child(fatto("PR", `#${v.numero}`))
+        .when(Boolean(v.autore), (x) => x.child(fatto("Autore", v.autore)))
+        .when(Boolean(aggiornata), (x) => x.child(fatto("Aggiornata", aggiornata))))
+      .child(h_flex().gap(6).items_center()
+        .when(!gia, (x) => x.child(this.bottone("pr-prepara", this.preparando ? "Apro lo spazio…" : "Prepara la revisione", (_e, cx) => this.prepara(v, cx), t,
+          { primario: true, spento: this.preparando, aiuto: "Apre uno spazio con un agente che prepara la revisione di questa PR" })))
+        .when(gia, (x) => x.child(div().id("pr-gia-preparata").text_size(12).text_color(t.muted).child("Revisione già preparata: è nel gruppo Revisioni.")))
+        .child(this.bottone("pr-github", "Apri su GitHub", () => this.apriGithub(v), t, { aiuto: urlPr(v) })))
+      .when(Boolean(this.esito), (x) => x.child(this.rigaEsitoVista(t)));
+    const descrizione = v.descrizione.trim()
+      ? TextView.markdown("pr-descrizione", descrizioneSicura(v.descrizione))
+      : div().text_color(t.dim).child("La PR non ha descrizione.");
+    return v_flex().size_full().min_h(0).child(barra).child(testata)
+      .child(div().id("pr-descrizione-scorri").flex_1().min_h(0).overflow_y_scrollbar().p(14).text_size(12.5).child(descrizione));
   }
 
   badge(stato, t) {
@@ -583,7 +792,7 @@ export default class Revisioni extends View {
       .child(div().size(7).rounded(4).flex_none().bg(tono))
       .child(div().flex_1().min_w(0).font_semibold().text_size(13).text_color(paletteRevisione(t).titolo).child(piano(c.title ?? "")))
       .children((c.labels ?? []).map((l, i) => this.chip(`${id}-l${i}`, l.text, l.tone, t)))
-      .when(Boolean(c.voice), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec(ehLinux() ? "spd-say" : "/usr/bin/say", [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
+      .when(Boolean(c.voice) && Boolean(this.lettore), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec(this.lettore, [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
       .when(c.help !== undefined || c.summary !== undefined, (e) => e.child(this.bottone(`${id}-aiuto`, "?", (_e, cx) => {
         aiuto ? this.aiuto.delete(id) : this.aiuto.add(id); cx.notify();
       }, t, { aiuto: "A cosa serve questa carta" })))
@@ -604,7 +813,7 @@ export default class Revisioni extends View {
       .when(Boolean(tabellaSenzaTesta(c.table)), (e) => e.child(this.tabellaEtichette(id, tabellaSenzaTesta(c.table), t)))
       .when(Array.isArray(c.images), (e) => e.child(v_flex().gap(4).children(c.images.map((im, i) => h_flex().id(`${id}-im${i}`).gap(6).items_center()
         .cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Apri l'immagine")
-        .on_click(() => { if (this.r?.cartella && /^[A-Za-z0-9][\w.-]*$/.test(im.file)) exec(OPEN(), [`${this.r.cartella}/${im.file}`]); })
+        .on_click(() => this.apriImmagine(this.r, im.file))
         .child(svg(icona("immagine")).size(14).text_color(t.accent))
         .child(div().text_size(12).text_color(t.accent).child(piano(im.caption ?? im.file)))))))
       .when(Array.isArray(c.events), (e) => e.child(v_flex().gap(4).children(c.events.map((ev, i) => h_flex().gap(7).items_start()

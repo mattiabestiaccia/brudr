@@ -51,6 +51,18 @@ test("the new ones, in the list's order", () => {
   assert.deepEqual(N.nuove(null, {}, {}), []);
 });
 
+test("another machine's review: its key carries the machine, seen apart from the one here", () => {
+  const qui = rev("a-b-1", "aperta"), la = rev("a-b-1", "aperta", { macchina: "omarchy" });
+  assert.equal(N.chiaveDi(qui), "a-b-1");
+  assert.equal(N.chiaveDi(la), "omarchy:a-b-1");
+  assert.ok(N.candidata(la));
+  assert.ok(!N.candidata(rev("a-b-1", "aperta", { macchina: "a/b" })));
+  const viste = { "a-b-1": { testa: "x", visto: 1 } };
+  assert.deepEqual(N.nuove([qui, la], viste, { "a-b-1": { testa: "x" } }), ["omarchy:a-b-1"], "seen here is not seen there");
+  assert.deepEqual(N.leggiViste(JSON.stringify({ "omarchy:a-b-1": { testa: "y", visto: 2 }, "a:b:c": { testa: "z" } })), { "omarchy:a-b-1": { testa: "y", visto: 2 } });
+  assert.deepEqual(N.macchineRemote([{ name: null, layout: "ready" }, { name: "omarchy", layout: "loading" }, { name: "spenta", layout: "unavailable" }]), ["omarchy"]);
+});
+
 test("the seen file: read leniently, written with the head, the oldest dropped past the limit", () => {
   assert.deepEqual(N.leggiViste(null), {});
   assert.deepEqual(N.leggiViste("{"), {});
@@ -117,6 +129,13 @@ test("opening a review tells the pannelli mod; the executor redoing the open pag
   assert.equal(dopo.nome, NOME);
   assert.notEqual(dopo.n, prima.n, "asked again, with a new value");
   assert.deepEqual(b.errori, []);
+});
+
+test("the bar and the panel reach another machine with the same wrapper", async () => {
+  const R = await import("./mods/revisioni/dati.js");
+  assert.equal(N.INVOLUCRO, R.INVOLUCRO);
+  assert.deepEqual(N.argomentiRemoti("x", ["a"]), R.argomentiRemoti("x", ["a"]));
+  assert.equal(N.MACCHINA_VALIDA.source, R.MACCHINA_VALIDA.source);
 });
 
 test("the mods' shared keys are the ones the bar uses", () => {

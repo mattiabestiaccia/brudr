@@ -1145,6 +1145,15 @@ class ModPannelli(unittest.TestCase):
         self.assertTrue(e["riavvio"]["fileUguale"])
         # A name that is not a review's writes nothing.
         self.assertEqual(e["nomeStorto"], {"viste": ["o-r-1"], "falliti": []})
+        # Another connected machine: its review lights the dot under «<machine>:<name>»; a machine
+        # without pr-revisione-ai is asked but is no source, an unavailable one is not asked.
+        self.assertEqual(acceso("remota"), (True, ["o-r-4", "omarchy:o-r-1"]))
+        self.assertEqual(sorted(e["remota"]["macchineChieste"]), ["omarchy", "senza"])
+        # It fails: its last list stays. Opened in the panel: out, with the head read on that machine.
+        self.assertEqual(acceso("remotaGuasta"), (True, ["o-r-4", "omarchy:o-r-1"]))
+        self.assertEqual(acceso("remotaVista"), (True, ["o-r-4"]))
+        self.assertEqual(e["remotaVista"]["viste"]["omarchy:o-r-1"]["testa"], "fffffff")
+        self.assertEqual(e["remotaVista"]["viste"]["o-r-1"]["testa"], "bbbbbbb", "the review here is another one")
 
     def test_niente_layout_switch_per_rimettere_i_blocchi(self):
         """layout.switch saves before it loads: it would write the file without the block."""

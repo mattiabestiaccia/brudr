@@ -43,16 +43,173 @@ export function ordinaElenco(revisioni) {
   return [...lista.filter(aperta), ...lista.filter((r) => !aperta(r))];
 }
 
-/** `pr-revisione-ai elenco --json` output, or { errore }. */
+/**
+ * `pr-revisione-ai elenco --json` output, or { errore }. `aperte` is null when elenco has no
+ * `aperte` key (an executor that does not read GitHub yet): the panel then shows no «Da preparare».
+ */
 export function leggiElenco(r) {
   if (!r || r.code !== 0) return { errore: testoErrore(r, "pr-revisione-ai elenco non ha risposto") };
   try {
     const d = JSON.parse(r.stdout);
     if (!d || !Array.isArray(d.revisioni)) return { errore: "pr-revisione-ai elenco: risposta senza revisioni" };
-    return { revisioni: ordinaElenco(d.revisioni), mostrate: d.mostrate, totale: d.totale };
+    const aperte = Array.isArray(d.aperte) ? d.aperte.map(voceAperta).filter(Boolean) : null;
+    return { revisioni: ordinaElenco(d.revisioni), mostrate: d.mostrate, totale: d.totale,
+      aperte, lettoAlle: aperte ? d.letto_alle ?? null : null, erroreAperte: aperte ? testoErroreAperte(d.errore) : null };
   } catch {
     return { errore: "pr-revisione-ai elenco: risposta non leggibile" };
   }
+}
+
+// ---- more machines: the reviews of every connected machine where pr-revisione-ai answers
+
+/** A machine name the panel uses in a key («omarchy:<review>») and passes to `on`. */
+export const MACCHINA_VALIDA = /^[\w.-]{1,100}$/;
+
+/**
+ * A pr-revisione program on another machine: in its PATH, else ~/.local/bin (Linux), else ~/bin
+ * (Mac), so the machine says where it lives, not this window's platform. 127: not there.
+ * Same text in mods/pannelli/nuove.js (a test checks it).
+ */
+export const INVOLUCRO = 'n=$1; shift; p=$(command -v "$n" 2>/dev/null) || p="$HOME/.local/bin/$n"; [ -x "$p" ] || p="$HOME/bin/$n"; '
+  + '[ -x "$p" ] || { echo "$n non c\'è su questa macchina" >&2; exit 127; }; exec "$p" "$@"';
+export const argomentiRemoti = (nome, args) => ["-c", INVOLUCRO, "sh", nome, ...args];
+
+/** The other machines of machines() (this one is name null), each { nome, raggiungibile }. */
+export function macchineRemote(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .filter((m) => typeof m?.name === "string" && MACCHINA_VALIDA.test(m.name))
+    .map((m) => ({ nome: m.name, raggiungibile: m.layout !== "unavailable" }));
+}
+
+/** A review's key: its name here, «<machine>:<name>» on another machine (the seen state and the dot use it). */
+export const chiaveRevisione = (r) => (r?.macchina ? `${r.macchina}:${r.nome}` : r?.nome);
+
+/**
+ * The lists of the machines in one: `fonti` is [{ macchina (null here), elenco }], this machine
+ * first; elenco is leggiElenco's or null (never read). Each review takes its machine and key; the
+ * open PRs join by repository and number, prepared when any machine has a review of them.
+ */
+export function unisciFonti(fonti) {
+  const lette = (fonti ?? []).filter((f) => f?.elenco);
+  if (!lette.length) return null;
+  const revisioni = lette.flatMap((f) => f.elenco.revisioni.map((r) => ({ ...r, macchina: f.macchina ?? null, chiave: chiaveRevisione({ ...r, macchina: f.macchina }) })));
+  const somma = (k) => lette.reduce((a, f) => a + (Number(f.elenco[k]) || 0), 0);
+  const conAperte = lette.filter((f) => Array.isArray(f.elenco.aperte));
+  let aperte = null, lettoAlle = null, erroreAperte = null;
+  if (conAperte.length) {
+    const per = new Map();
+    for (const f of conAperte) {
+      for (const v of f.elenco.aperte) {
+        const k = chiavePr(v), prima = per.get(k);
+        if (!prima) per.set(k, { ...v, macchine: v.preparata ? [f.macchina ?? null] : [] });
+        else if (v.preparata) { prima.preparata = true; prima.nome = prima.nome ?? v.nome; prima.macchine.push(f.macchina ?? null); }
+      }
+    }
+    aperte = [...per.values()];
+    const tempi = conAperte.map((f) => f.elenco.lettoAlle).filter((t) => t != null);
+    lettoAlle = tempi.sort((a, b) => (tempoDi(b) ?? 0) - (tempoDi(a) ?? 0))[0] ?? null;
+    const errori = conAperte.filter((f) => f.elenco.erroreAperte);
+    erroreAperte = errori.length === 0 ? null
+      : errori.length === 1 && conAperte.length === 1 ? errori[0].elenco.erroreAperte
+        : errori.map((f) => `${f.macchina ?? "qui"}: ${f.elenco.erroreAperte}`).join(" · ");
+  }
+  return { revisioni: ordinaElenco(revisioni), mostrate: somma("mostrate"), totale: somma("totale"), aperte, lettoAlle, erroreAperte };
+}
+
+/** The name an image of a note takes on the other machine: a time, its place, and its name with safe characters only. */
+export function nomeRemoto(percorso, i, ora) {
+  const base = String(percorso).split("/").pop().replace(/[^\w.-]/g, "_").replace(/^\.+/, "") || "immagine.png";
+  return `${ora}-${i}-${base}`.slice(0, 200);
+}
+
+/** Copies a local image to the other machine, in a private folder (run here, with sh: machine, name, path). */
+export const COPIA_IMMAGINE = 'exec hc exec --on "$1" -i -- sh -c \'umask 077; d="$HOME/.cache/pr-revisione-clic"; mkdir -p "$d" && cat > "$d/$1"\' sh "$2" < "$3"';
+/** On the other machine: the copied image's path, when it is there and not empty (sh: name). */
+export const DOVE_IMMAGINE = 'f="$HOME/.cache/pr-revisione-clic/$1"; [ -s "$f" ] && printf %s "$f"';
+
+const tempoDi = (t) => {
+  const ms = typeof t === "number" ? t * 1000 : typeof t === "string" ? Date.parse(t) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+// ---- the open PRs (elenco's `aperte`: what the executor read from GitHub)
+
+/** A repository as GitHub names it, and a PR number: the only parts of a PR that build a URL or a message. */
+export const REPO_VALIDO = /^[A-Za-z0-9][\w.-]{0,99}\/[\w.-]{1,100}$/;
+export const LUNGHEZZA_DESCRIZIONE = 20000;
+
+/**
+ * One entry of `aperte`, or null when it has no valid repository and number. The fields:
+ * repo ("owner/name"), numero, titolo, autore, bozza (true for a draft), aggiornata (ISO time or
+ * epoch seconds), descrizione (the PR's body, Markdown), preparata (a review exists), nome (the
+ * review's name when preparata). Everything but repo and numero is GitHub text: shown, never run.
+ */
+export function voceAperta(x) {
+  if (!x || typeof x !== "object") return null;
+  const repo = String(x.repo ?? ""), numero = Number(x.numero);
+  if (!REPO_VALIDO.test(repo) || !Number.isInteger(numero) || numero <= 0) return null;
+  const testo = (v) => (typeof v === "string" ? v : "");
+  return {
+    repo, numero, titolo: testo(x.titolo), autore: testo(x.autore), bozza: x.bozza === true || x.stato === "bozza",
+    aggiornata: x.aggiornata ?? null, descrizione: testo(x.descrizione), preparata: x.preparata === true,
+    nome: typeof x.nome === "string" && x.nome ? x.nome : null,
+  };
+}
+
+/** elenco's `errore` for the open PRs: a text, or { owner: text } when it is per owner. */
+function testoErroreAperte(e) {
+  if (!e) return null;
+  if (typeof e === "string") return e.slice(0, 400);
+  if (typeof e === "object") {
+    const t = Object.entries(e).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ");
+    return t ? t.slice(0, 400) : null;
+  }
+  return null;
+}
+
+export const chiavePr = (x) => `${x?.repo ?? ""}#${x?.numero ?? ""}`;
+
+/** The PRs that have no review: in `aperte` without preparata, and no review of the list for the same PR. */
+export function daPreparare(aperte, revisioni) {
+  if (!Array.isArray(aperte)) return [];
+  const preparate = new Set((revisioni ?? []).map(chiavePr));
+  return aperte.filter((v) => !v.preparata && !preparate.has(chiavePr(v)));
+}
+
+/** The PR's address, built from its repository and number only (never from GitHub's text). */
+export const urlPr = (v) => `https://github.com/${v.repo}/pull/${v.numero}`;
+
+/** The first message of the agent «Prepara» starts: only the PR's address, never its title or body. */
+export const messaggioPrepara = (v) =>
+  `Prepara la revisione della PR ${urlPr(v)} con pr-revisione-ai: prepara, scheletro, completa, genera. Non aprirla in Lavish.`;
+
+/** The agent «Prepara» starts: the first installed one of knownAgents (most picked first), or null. */
+export function agenteDa(lista) {
+  return (Array.isArray(lista) ? lista : []).find((a) => a?.installed && Array.isArray(a.run) && a.run.length > 0) ?? null;
+}
+
+/**
+ * The PR's body, safe to draw: no image is fetched (a Markdown image becomes a link, an HTML
+ * <img> goes), and a very long body is cut. Links open only on a click.
+ */
+export function descrizioneSicura(testo) {
+  let t = String(testo ?? "");
+  if (t.length > LUNGHEZZA_DESCRIZIONE) t = `${t.slice(0, LUNGHEZZA_DESCRIZIONE)}\n\n…`;
+  return t
+    .replace(/<img\b[^>]*>/gi, "[immagine]")
+    .replace(/!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, url) => `[immagine${alt ? `: ${alt}` : ""}](${url})`)
+    .replace(/!\[([^\]\n]*)\]\[/g, "[$1][");
+}
+
+/** How long ago: «ora», «12 min fa», «3 h fa», «5 g fa». An ISO time or epoch seconds; null when not readable. */
+export function quanto(t, ora = Date.now()) {
+  const ms = tempoDi(t);
+  if (ms === null) return null;
+  const s = Math.max(0, Math.round((ora - ms) / 1000));
+  if (s < 60) return "ora";
+  if (s < 3600) return `${Math.floor(s / 60)} min fa`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h fa`;
+  return `${Math.floor(s / 86400)} g fa`;
 }
 
 export function testoErrore(r, prima) {

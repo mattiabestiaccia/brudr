@@ -34,10 +34,10 @@
 // Programs never exit on their own: brudr-pannello restarts them in a loop.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, window, settings, nextCommand, setShared, props } from "herdr";
+import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, window, settings, nextCommand, setShared, props, machines } from "herdr";
 import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara } from "./blocchi.js";
 import { SCHEDE, ELENCO, schedaDi, apriScheda } from "./schede.js";
-import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, NOME_VALIDO } from "./nuove.js";
+import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, CHIAVE_VALIDA, argomentiRemoti, macchineRemote, chiaveDi } from "./nuove.js";
 
 const PANEL = "brudr.panel", PRIVATE = "brudr.private";
 // Between two repairs nobody asked for: a panel whose terminal keeps ending
@@ -46,7 +46,8 @@ const RIPRISTINO_MS = 10000;
 const TENTATIVI = 3; // the layout file changed under the mod: read it again
 // The purple dot of the Revisioni button (nuove.js): the reviews' list is read again every
 // POLL_MS and at once when the executor writes in its folder (the mods' shared keys are
-// the channel with the revisioni mod: NUOVE goes out, APERTA comes in).
+// the channel with the revisioni mod: NUOVE goes out, APERTA comes in). The other connected
+// machines' reviews count too: their lists are read there, on the same POLL_MS.
 const POLL_MS = 30000;
 const NUOVE = "revisioni.nuove", APERTA = "revisioni.aperta";
 const CARTELLA_REVISIONI = () => `${home()}/.local/state/pr-revisione`;
@@ -89,6 +90,7 @@ export default class Pannelli extends View {
     this.cartellaHunk = null;
     // The purple dot (nuove.js)
     this.viste = {}; this.teste = {}; this.revisioni = []; this.nuove = null; // null: not computed yet
+    this.perMacchina = new Map(); // "" (here) or machine -> its last list
     this.aggiornando = false; this.ripeti = false; this.segnando = Promise.resolve();
     this.aperta = shared(APERTA)?.n ?? null; // what was asked before this start is not asked again
     this.guardaRevisioni(cx);
@@ -157,23 +159,47 @@ export default class Pannelli extends View {
     }
   }
 
-  async leggiUna() {
+  // One machine's reviews (null: this one), each with its machine; null when the list was not read
+  // (a machine that fails keeps its last list), undefined when pr-revisione-ai is not there.
+  async elencoDi(macchina) {
     let r;
-    try { r = await exec(binPannelli("pr-revisione-ai"), ["elenco", "--json", "--limit", "50"], { timeout: 30000 }); } catch { return; }
-    if (!r || r.code !== 0) return; // the dot stays as it is
+    try {
+      r = macchina ? await exec("sh", argomentiRemoti("pr-revisione-ai", ["elenco", "--json", "--limit", "50"]), { on: macchina, timeout: 30000 })
+        : await exec(binPannelli("pr-revisione-ai"), ["elenco", "--json", "--limit", "50"], { timeout: 30000 });
+    } catch { return null; }
+    if (macchina && r?.code === 127) return undefined;
+    if (!r || r.code !== 0) return null; // the dot stays as it is
     let d = null;
     try { d = JSON.parse(r.stdout); } catch { d = null; }
-    if (!Array.isArray(d?.revisioni)) return;
+    if (!Array.isArray(d?.revisioni)) return null;
+    return d.revisioni.map((rv) => (macchina ? { ...rv, macchina } : rv));
+  }
+
+  async leggiUna() {
+    const altre = macchineRemote(machines());
+    for (const k of [...this.perMacchina.keys()]) if (k && !altre.includes(k)) this.perMacchina.delete(k);
+    const liste = await Promise.all([this.elencoDi(null), ...altre.map((m) => this.elencoDi(m))]);
+    let letta = false;
+    ["", ...altre].forEach((k, i) => {
+      if (liste[i] === undefined) this.perMacchina.delete(k);
+      else if (liste[i]) { this.perMacchina.set(k, liste[i]); letta = true; }
+    });
+    if (!letta) return;
     this.viste = leggiViste(await readTextFile(FILE_VISTE()).catch(() => null)); // another window may have written
-    this.revisioni = d.revisioni;
+    this.revisioni = ["", ...altre].flatMap((k) => this.perMacchina.get(k) ?? []);
     // The head is read from the page only for a review seen before, when the executor
     // has generated it again: a review never seen is new whatever its head.
-    for (const rv of d.revisioni) {
-      if (!candidata(rv) || !this.viste[rv.nome] || this.teste[rv.nome]?.generata === rv.generata) continue;
-      const testo = await readTextFile(rv.pagina_json).catch(() => null);
-      this.teste[rv.nome] = { generata: rv.generata, testa: testaDi(testo) };
+    for (const rv of this.revisioni) {
+      const k = chiaveDi(rv);
+      if (!candidata(rv) || !this.viste[k] || this.teste[k]?.generata === rv.generata) continue;
+      const testo = await this.paginaDi(rv);
+      this.teste[k] = { generata: rv.generata, testa: testaDi(testo) };
     }
     this.pubblica();
+  }
+
+  paginaDi(rv) {
+    return (rv.macchina ? readTextFile(rv.pagina_json, { on: rv.macchina }) : readTextFile(rv.pagina_json)).catch(() => null);
   }
 
   // The new reviews go to the other mods (the list in revisioni draws the same dot).
@@ -186,7 +212,7 @@ export default class Pannelli extends View {
 
   // The panel opened this review (or the executor redid the open page for a new head): seen.
   segna(cx, nome) {
-    if (!NOME_VALIDO.test(nome)) return;
+    if (!CHIAVE_VALIDA.test(nome)) return;
     this.segnando = this.segnando.then(() => this.segnaUna(nome)).catch(() => null);
     cx.spawn(async (cx) => {
       await this.segnando;
@@ -195,8 +221,9 @@ export default class Pannelli extends View {
   }
 
   async segnaUna(nome) {
-    const rv = this.revisioni.find((x) => x.nome === nome);
-    const testa = testaDi(await readTextFile(rv?.pagina_json || `${CARTELLA_REVISIONI()}/${nome}/pagina.json`).catch(() => null));
+    const rv = this.revisioni.find((x) => chiaveDi(x) === nome);
+    const testa = testaDi(rv?.pagina_json ? await this.paginaDi(rv)
+      : nome.includes(":") ? null : await readTextFile(`${CARTELLA_REVISIONI()}/${nome}/pagina.json`).catch(() => null));
     for (let i = 1; ; i++) {
       const prima = await readTextFile(FILE_VISTE()).catch(() => null);
       const viste = leggiViste(prima);
