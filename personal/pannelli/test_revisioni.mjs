@@ -523,6 +523,9 @@ test("omarchy's list is read again on the timer while the list is shown", async 
   const n = sola.chiamate.length;
   await sola.scatta();
   assert.equal(sola.chiamate.length, n, "one machine: the watch is enough, no timer reads");
+  sola.macchine = MACCHINE; // omarchy connected after the start
+  await sola.scatta();
+  assert.ok(sola.chiamate.some((c) => c.on === "omarchy"), "a machine connected later joins on the timer");
 });
 
 test("an operation runs only on Confirm, and the state follows the answer at once", async () => {

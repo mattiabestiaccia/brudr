@@ -88,7 +88,8 @@ export default class Revisioni extends View {
       if (this.modo === "revisione" && this.r?.macchina) cx.spawn(async (cx) => { await this.rileggi(cx); cx.notify(); });
     });
     cx.timer.every(ELENCO_MS, (cx) => {
-      if (this.modo === "elenco" && this.mostrato && [...this.fonti.keys()].some(Boolean)) this.caricaElenco(cx);
+      // machines() each time: a machine connected after the start joins the list too.
+      if (this.modo === "elenco" && this.mostrato && macchineRemote(machines()).some((m) => m.raggiungibile)) this.caricaElenco(cx);
     });
   }
 
