@@ -641,6 +641,33 @@ test("linux revisioni uses ~/.local/bin, xdg-open, and slurp+grim capture", asyn
   assert.equal(b.v.esito, null);
 });
 
+test("the voice of a card: say on the Mac; on Linux hidden until spd-say is there", async () => {
+  const voce = (b) => b.chiamate.filter((c) => c.cmd === "/usr/bin/say" || c.cmd === "spd-say");
+  const conVoce = () => {
+    const p = JSON.parse(PAGINA);
+    p.sections[0].cards[0].voice = "Una carta da **leggere**";
+    return new Map([[`${CART}/pagina.json`, JSON.stringify(p)]]);
+  };
+  const id = `${JSON.parse(PAGINA).sections[0].cards[0].id}-voce`;
+  const mac = await banco({ file: conVoce() });
+  await mac.clic(`rev-${NOME}`);
+  await mac.clic(id);
+  assert.deepEqual(voce(mac).map((c) => [c.cmd, c.args]), [["/usr/bin/say", ["Una carta da leggere"]]]);
+  assert.equal(mac.chiamate.filter((c) => c.cmd === "sh").length, 0, "the Mac looks for nothing");
+  let installato = false;
+  const linux = await banco({ piattaforma: "linux", file: conVoce(),
+    altro: (cmd, args) => (cmd === "sh" && args[1] === 'command -v "$1"' ? (installato ? { code: 0, stdout: "/usr/bin/spd-say\n", stderr: "" } : { code: 1, stdout: "", stderr: "" }) : { code: 0, stdout: "", stderr: "" }) });
+  await linux.clic(`rev-${NOME}`);
+  assert.equal(linux.elemento(id), null, "no reader: no button");
+  assert.deepEqual(linux.chiamate.filter((c) => c.cmd === "sh").map((c) => c.args.at(-1)), ["spd-say", "spd-say"], "looked for at start and when the review opened");
+  installato = true;
+  await linux.clic("indietro");
+  await linux.clic(`rev-${NOME}`);
+  await linux.clic(id);
+  assert.deepEqual(voce(linux).map((c) => [c.cmd, c.args]), [["spd-say", ["Una carta da leggere"]]]);
+  assert.deepEqual(linux.errori, []);
+});
+
 test("a diff line: note to the agent, or a line comment on GitHub after Confirm", async () => {
   const b = await banco({ clic: (a) => ok(a[0] === "nota" ? { ok: true, tipo: "nota", immagini: [], immagini_perse: [] }
     : { ok: true, tipo: "operazione", esito: { operazione: "commento-riga", esito: "fatto" }, testo: "✓ Fatto" }) });
@@ -753,9 +780,14 @@ test("the panel goes back to its width when another panel is shown", async () =>
   assert.deepEqual(b.comandi.at(-1), ["layout.resize", { id: "panel", px: 368 }]);
 });
 
-test("every method the mod calls is in gpui-kit.d.ts", { skip: !fs.existsSync(`${os.homedir()}/.config/herdr-app/gpui-kit.d.ts`) }, async () => {
-  const dts = fs.readFileSync(`${os.homedir()}/.config/herdr-app/gpui-kit.d.ts`, "utf8");
-  const b = await banco();
+// brudr writes gpui-kit.d.ts in its home: HERDR_APP_HOME when set (brudr on Linux), else
+// ~/.config/brudr where installa-pannelli puts it on Linux, else ~/.config/herdr-app (the Mac).
+const DTS = [process.env.HERDR_APP_HOME, path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "brudr"), path.join(os.homedir(), ".config/herdr-app")]
+  .filter(Boolean).map((d) => path.join(d, "gpui-kit.d.ts")).find((f) => fs.existsSync(f));
+
+test("every method the mod calls is in gpui-kit.d.ts", { skip: !DTS }, async () => {
+  const dts = fs.readFileSync(DTS, "utf8");
+  const b = await banco({ elenco: CON_APERTE });
   const usati = new Set(metodi(b.albero));
   await b.clic(`rev-${NOME}`);
   for (const s of ["sintesi", "revisione", "file", "cronologia", "diagnostica", "conversazione"]) {
@@ -766,6 +798,9 @@ test("every method the mod calls is in gpui-kit.d.ts", { skip: !fs.existsSync(`$
   await b.clic("carta-sintesi-2-aiuto");
   await b.clic("carta-sintesi-2-nota");
   await b.clic("op-primary-unisci");
+  for (const m of metodi(b.albero)) usati.add(m);
+  await b.clic("indietro");
+  await b.clic(`pr-${OWNER}-postit-7`); // the short card of a PR to prepare
   for (const m of metodi(b.albero)) usati.add(m);
   const mancano = [...usati].filter((m) => !new RegExp(`^\\s+${m}(<|\\()`, "m").test(dts));
   assert.deepEqual(mancano, []);

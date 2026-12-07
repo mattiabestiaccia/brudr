@@ -53,6 +53,8 @@ const icona = (nome) => `mods/revisioni/icone/${nome}.svg`;
 const ehLinux = () => window()?.platform === "linux";
 const bin = (nome) => ehLinux() ? `${home()}/.local/bin/${nome}` : `${home()}/bin/${nome}`;
 const OPEN = () => ehLinux() ? "/usr/bin/xdg-open" : "/usr/bin/open";
+// The voice of a card: say on the Mac; on Linux spd-say, and the button stays hidden until it is installed.
+const LETTORE_LINUX = "spd-say";
 // The purple dot (a PR review is not opened in Bruvish by the agent, brudr marks it): the pannelli mod works out the new reviews and publishes their names
 // in NUOVE; this mod tells it, in APERTA, which review the panel shows, so it counts as seen.
 const NUOVE = "revisioni.nuove", APERTA = "revisioni.aperta";
@@ -71,12 +73,14 @@ export default class Revisioni extends View {
     this.allargato = false; this.prima = null; this.mostrato = false;
     this.pr = null; this.preparando = false; // the short card of an open PR with no review
     this.fonti = new Map(); // "" (here) or machine -> { macchina, elenco, stato }: the last list of each
+    this.lettore = ehLinux() ? null : "/usr/bin/say"; // null: no reader found (yet)
     this.linea = InputState.new({ placeholder: "" });
     this.testo = TextareaState.new({ placeholder: "", rows: 3 });
     this.testoNota = TextareaState.new({ placeholder: "La nota per l'agente", rows: 3 });
     this.testo.set_auto_grow(3, 8);
     this.testoNota.set_auto_grow(3, 8);
     this.caricaElenco(cx);
+    this.cercaLettore(cx);
     this.guarda(cx);
     // Only while the panel is widened: puts the width back once the review is not shown.
     cx.timer.every(2000, () => { if (this.allargato) this.adegua(); });
@@ -85,6 +89,17 @@ export default class Revisioni extends View {
     });
     cx.timer.every(ELENCO_MS, (cx) => {
       if (this.modo === "elenco" && this.mostrato && [...this.fonti.keys()].some(Boolean)) this.caricaElenco(cx);
+    });
+  }
+
+  // On Linux, the voice button shows once a reader is installed: looked for at start and when a review opens.
+  cercaLettore(cx) {
+    if (this.lettore || !ehLinux()) return;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("sh", ["-c", 'command -v "$1"', "sh", LETTORE_LINUX], { timeout: 10000 });
+        if (r?.code === 0 && String(r.stdout ?? "").trim()) { this.lettore = LETTORE_LINUX; cx.notify(); }
+      } catch { /* no reader: the button stays hidden */ }
     });
   }
 
@@ -179,6 +194,7 @@ export default class Revisioni extends View {
     this.conferma = null; this.esito = null; this.statoEsito = null; this.usata = null; this.nota = null; this.menu = false;
     this.annuncia();
     this.adegua();
+    this.cercaLettore(cx);
     cx.spawn(async (cx) => {
       if (!r.pagina_json) this.errorePagina = "Questa revisione non ha ancora pagina.json: un agente la rifà con pr-revisione-ai genera.";
       else await this.rileggi(cx);
@@ -775,7 +791,7 @@ export default class Revisioni extends View {
       .child(div().size(7).rounded(4).flex_none().bg(tono))
       .child(div().flex_1().min_w(0).font_semibold().text_size(13).text_color(paletteRevisione(t).titolo).child(piano(c.title ?? "")))
       .children((c.labels ?? []).map((l, i) => this.chip(`${id}-l${i}`, l.text, l.tone, t)))
-      .when(Boolean(c.voice), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec(ehLinux() ? "spd-say" : "/usr/bin/say", [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
+      .when(Boolean(c.voice) && Boolean(this.lettore), (e) => e.child(this.bottone(`${id}-voce`, null, () => { exec(this.lettore, [piano(c.voice)]); }, t, { icona: "voce", aiuto: "Leggi la carta ad alta voce" })))
       .when(c.help !== undefined || c.summary !== undefined, (e) => e.child(this.bottone(`${id}-aiuto`, "?", (_e, cx) => {
         aiuto ? this.aiuto.delete(id) : this.aiuto.add(id); cx.notify();
       }, t, { aiuto: "A cosa serve questa carta" })))
