@@ -1,27 +1,35 @@
-//! Render slots for the personal browser. All AppKit state stays on macOS.
+//! Render slots for the personal browser. All AppKit state stays on macOS;
+//! on Linux the `linux` module keeps a Chromium window over the block with
+//! Hyprland, through the `brudr-web` helper.
 use super::AppWindow;
 use crate::layout::Node;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div};
 
 mod browser;
+#[cfg(target_os = "linux")]
+mod linux;
 
 #[derive(Default)]
 pub(super) struct Panels {
     #[cfg(target_os = "macos")]
     state: mac::Panels,
+    #[cfg(target_os = "linux")]
+    state: linux::Panels,
 }
 
 pub(super) struct Frame {
     #[cfg(target_os = "macos")]
     state: mac::Frame,
+    #[cfg(target_os = "linux")]
+    state: linux::Frame,
 }
 
 impl Panels {
     pub(super) fn frame(&self, layout: &str, tree: &Node) -> Frame {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = (layout, tree);
         Frame {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             state: self.state.frame(layout, tree),
         }
     }
@@ -33,9 +41,16 @@ impl Frame {
             "Web panels must be regular blocks in the window layout."
         } else if cfg!(target_os = "macos") {
             "The web panel needs macOS 14 or later and a native window."
+        } else if cfg!(target_os = "linux") {
+            "Chromium opens over this block."
         } else {
-            "The web panel is only available on macOS."
+            "The web panel is only available on macOS and on Linux with Hyprland."
         };
+        // On Linux the block shows why Chromium is missing, when brudr knows.
+        #[cfg(target_os = "linux")]
+        let message = frame
+            .and_then(|f| f.state.error())
+            .unwrap_or_else(|| message.to_owned());
         let el = div()
             .size_full()
             .relative()
@@ -43,9 +58,9 @@ impl Frame {
             .items_center()
             .justify_center()
             .child(message);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = (id, url);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let el = if let Some(frame) = frame {
             el.child(frame.state.slot(id, url))
         } else {
@@ -55,12 +70,12 @@ impl Frame {
     }
 
     pub(super) fn finish(self, cx: &mut Context<AppWindow>) -> Option<AnyElement> {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = cx;
             None
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         self.state.finish(cx)
     }
 }

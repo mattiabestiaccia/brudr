@@ -29,8 +29,8 @@ const ELENCO = { mostrate: 3, totale: 3, revisioni: [
 ] };
 const ok = (d) => ({ code: 0, stdout: JSON.stringify(d), stderr: "" });
 
-async function banco({ clic = () => ok({ ok: true, tipo: "operazione", esito: { operazione: "unisci", esito: "fatto" }, testo: "✓ Fatto" }), altro, piattaforma = "macos", elenco = ELENCO, ...resto } = {}) {
-  const file = new Map([[`${CART}/pagina.json`, PAGINA]]);
+async function banco({ clic = () => ok({ ok: true, tipo: "operazione", esito: { operazione: "unisci", esito: "fatto" }, testo: "✓ Fatto" }), altro, piattaforma = "macos", elenco = ELENCO, pagina = PAGINA, ...resto } = {}) {
+  const file = new Map([[`${CART}/pagina.json`, pagina]]);
   const binDir = piattaforma === "linux" ? "/casa/.local/bin" : "/casa/bin";
   const b = await Banco.crea({
     file,
@@ -773,6 +773,25 @@ test("V1: the same review's Lavish session in the web block", async () => {
   assert.deepEqual(b.comandi.filter((c) => c[0] !== "layout.resize").slice(-2), [["layout.select", { stack: "panel-body", child: "revisioni-web" }], ["layout.show", { id: "panel" }]]);
   await b.quieto();
   assert.deepEqual(b.comandi.at(-1), ["layout.resize", { id: "panel", weight: 3 }], "the web view widens the panel too");
+});
+
+test("Linux: the references to the Lavish page open it in the panel's web block; the Mac keeps text", async () => {
+  const p = JSON.parse(PAGINA);
+  const carta = p.sections[0].cards[0];
+  carta.figura = true;
+  const conFigura = JSON.stringify(p);
+  const linux = await banco({ piattaforma: "linux", pagina: conFigura });
+  await linux.clic(`rev-${NOME}`);
+  await linux.clic(`${carta.id}-figura`);
+  assert.deepEqual(linux.comandi.filter((c) => c[0] !== "layout.resize").slice(-2),
+    [["layout.select", { stack: "panel-body", child: "revisioni-web" }], ["layout.show", { id: "panel" }]]);
+  const l = JSON.parse(linux.file.get(`${APP}/layouts/${NOME_LAYOUT}.json`));
+  assert.match(l.children[1].children[0].children[1].content.web.url, /^http:\/\/127\.0\.0\.1:4388\/session\/[0-9a-f]{16}$/);
+  assert.deepEqual(linux.errori, []);
+  const mac = await banco({ pagina: conFigura });
+  await mac.clic(`rev-${NOME}`);
+  assert.equal(mac.elemento(`${carta.id}-figura`), null, "no link on the Mac");
+  assert.ok(mac.testi().includes("La figura di questa carta si vede nella pagina Lavish."));
 });
 
 test("the panel goes back to its width when another panel is shown", async () => {

@@ -65,6 +65,8 @@ class Brudr {
     this.spazi = null; // spaces(): null keeps the one space with one tab
     this.finestra = null; // window(): null keeps the Mac without buttons
     this.props = null; // the block's props
+    this.esecuzioni = []; // exec(): [program, ...args]
+    this.brudrWeb = true; // brudr-web --controlla
     this.agenti = []; // agents()
     this.tasti = []; // keys()
     this.carica();
@@ -163,13 +165,19 @@ class Brudr {
   }
 
   // exec: the fake pr-revisione-ai answers the list set in elencoRevisioni (null: it fails); on another
-  // machine (sh with `on`) the one in elenchiRemoti; mkdir does nothing.
-  exec(comando, args, o) {
+  // machine (sh with `on`) the one in elenchiRemoti; brudr-web --controlla answers brudrWeb (true: ok,
+  // false: something missing, null: not installed); mkdir does nothing.
+  exec(comando, args = [], o) {
     if (o?.on) {
       (this.chiamateRemote ??= []).push(o.on);
       const l = this.elenchiRemoti[o.on];
       if (comando !== "sh" || args?.[3] !== "pr-revisione-ai" || l === undefined) return { code: 127, stdout: "", stderr: "non c'è" };
       return l === null ? { code: 1, stdout: "", stderr: "boom" } : { code: 0, stdout: JSON.stringify({ mostrate: l.length, totale: l.length, revisioni: l }), stderr: "" };
+    }
+    this.esecuzioni.push([comando, ...args]);
+    if (comando.endsWith("/brudr-web")) {
+      if (this.brudrWeb === null) throw new Error(`spawn ${comando} ENOENT`);
+      return this.brudrWeb ? { code: 0, stdout: "ok\n", stderr: "" } : { code: 1, stdout: "", stderr: "brudr-web: missing chromium" };
     }
     if (comando.endsWith("/pr-revisione-ai")) {
       return this.elencoRevisioni === null ? { code: 1, stdout: "", stderr: "boom" }
@@ -470,6 +478,27 @@ async function browser() {
   await clic(b, v, "browser");
   return { pulsante, aperto, chiuso, ritorno: esito(b), chiamatePrimaDiNeovim, chiamate: b.chiamateCore,
     memorizzato: JSON.parse(MEMORIA.get("panels")) };
+}
+
+// Browser on Linux: the web block when brudr-web says Hyprland and Chromium are there, the
+// side-by-side window of brudr-pannello browser when it is missing or not installed.
+async function browserLinux() {
+  const giro = async (brudrWeb) => {
+    globalThis.MEMORIA = new Map();
+    const b = new Brudr(fs.readFileSync(layoutFile, "utf8"));
+    globalThis.BRUDR = b;
+    b.finestra = LINUX;
+    b.brudrWeb = brudrWeb;
+    const v = new Pannelli();
+    v.init(null, cx(b));
+    await quieto(b, v);
+    b.esecuzioni = [];
+    await clic(b, v, "browser");
+    const aperto = esito(b);
+    await clic(b, v, "browser");
+    return { aperto, chiuso: esito(b), esecuzioni: b.esecuzioni, errore: v.errori.web ?? null };
+  };
+  return { pronto: await giro(true), manca: await giro(false), assente: await giro(null) };
 }
 
 // Scenario: Superfile's Nushell view (spf-apri starts brudr-spf-vista and
@@ -858,7 +887,7 @@ async function statoLaterale() {
 
 const out = { salvaPrima: await scenario(true), senzaSalvare: await scenario(false), fileSenzaNeovim: await fileSenzaNeovim(),
   avvioNeovim: await avvioNeovim(),
-  browser: await browser(), vista: await vista(), revisioni: await revisioni(), pallino: await pallino(),
+  browser: await browser(), browserLinux: await browserLinux(), vista: await vista(), revisioni: await revisioni(), pallino: await pallino(),
   alberoOrizzontale: await alberoOrizzontale() };
 if (verticaleFile) {
   out.verticale = await verticale();

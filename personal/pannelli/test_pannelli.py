@@ -126,6 +126,53 @@ class BrudrPannello(Cartella):
         self.assertEqual(c, 0)
         self.assertIn("browser: https://example.com/", out)
 
+    def browser_hyprland(self, clients):
+        """brudr-pannello browser for real, against a fake hyprctl and a fake omarchy-launch-browser
+        in $HOME/bin (first in its PATH, before any real one); returns the dispatchers it sent."""
+        casa = os.path.join(self.tmp, "casa")
+        bin_casa = os.path.join(casa, "bin")
+        os.makedirs(bin_casa, exist_ok=True)
+        stato = os.path.join(self.tmp, "clients.json")
+        with open(stato, "w") as f:
+            json.dump(clients, f)
+        log = os.path.join(self.tmp, "dispatch.log")
+        if os.path.exists(log):
+            os.remove(log)
+        finti = {
+            "hyprctl": "#!/usr/bin/env python3\nimport json, sys\na = [x for x in sys.argv[1:] if x != '-j']\n"
+                       "if a == ['activeworkspace']: print(json.dumps({'id': 1, 'name': '1'}))\n"
+                       "elif a == ['clients']: print(open(%r).read())\n"
+                       "elif a[:1] == ['dispatch']: open(%r, 'a').write(a[1] + '\\n'); print('ok')\n"
+                       "else: sys.exit(1)\n" % (stato, log),
+            "omarchy-launch-browser": "#!/usr/bin/env python3\nimport json\nc = json.load(open(%r))\n"
+                                      "c.append({'address': '0xa1', 'class': 'chromium', 'tags': [], "
+                                      "'workspace': {'id': 1, 'name': '1'}})\njson.dump(c, open(%r, 'w'))\n"
+                                      % (stato, stato),
+        }
+        for nome, testo in finti.items():
+            with open(os.path.join(bin_casa, nome), "w") as f:
+                f.write(testo)
+            os.chmod(os.path.join(bin_casa, nome), 0o755)
+        c, _, err = self.pannello("browser", "https://example.com/", BRUDR_PANNELLO_PROVA="", HOME=casa,
+                                  HYPRLAND_INSTANCE_SIGNATURE="finto")
+        self.assertEqual(c, 0, err)
+        if not os.path.exists(log):
+            return []
+        with open(log) as f:
+            return f.read().splitlines()
+
+    def test_browser_hyprland_nella_forma_hl_dsp(self):
+        """Hyprland 0.56 (Lua configuration): hl.dsp dispatchers, not movetoworkspacesilent and co."""
+        finestra = {"address": "0xb7", "class": "chromium", "tags": ["brudr-browser"], "workspace": {"id": 1, "name": "1"}}
+        self.assertEqual(self.browser_hyprland([finestra]),
+                         ["hl.dsp.window.move({ workspace = 'special:brudr-browser', follow = false, window = 'address:0xb7' })"])
+        nascosta = dict(finestra, workspace={"id": -98, "name": "special:brudr-browser"})
+        self.assertEqual(self.browser_hyprland([nascosta]),
+                         ["hl.dsp.window.move({ workspace = '1', follow = false, window = 'address:0xb7' })",
+                          "hl.dsp.focus({ window = 'address:0xb7' })"])
+        self.assertEqual(self.browser_hyprland([]),
+                         ["hl.dsp.window.tag({ tag = '+brudr-browser', window = 'address:0xa1' })"])
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux XDG Superfile path")
     def test_spf_usa_percorso_xdg_su_linux(self):
         xdg = os.path.join(self.tmp, "xdg-cfg")
@@ -958,6 +1005,12 @@ class ModPannelli(unittest.TestCase):
         mancanti = [m for m in usate if not os.path.isdir(os.path.join(app, "mods", m))
                     and not os.path.isdir(os.path.join(REPO, "defaults", "mods", m))]
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
+        # The web blocks are in every layout, on Linux too: there Chromium covers them (brudr-web).
+        self.assertTrue(os.access(os.path.join(bin_, "brudr-web"), os.X_OK))
+        for nome in ("brudr-pannelli", "brudr-verticale", "brudr-verticale-2"):
+            l = json.load(open(os.path.join(app, "layouts", nome + ".json")))
+            web = {n["id"]: n["content"]["web"]["url"] for n in tutti(l) if "web" in (n.get("content") or {})}
+            self.assertEqual(web, {"browser": "https://www.google.com/", "revisioni-web": "http://127.0.0.1:4388/"}, nome)
         testo = open(INSTALLA).read()
         mods = re.search(r"\nfor mod in ([^;]*); do", testo)
         self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "agenti", "stato-icone", "spazi"}, True)
@@ -1051,6 +1104,19 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(browser["chiamatePrimaDiNeovim"], 0, "browser needs no core")
         self.assertTrue(all("brudr-web" not in args for args in browser["chiamate"]))
         self.assertEqual(browser["ritorno"]["falliti"], [])
+        # Linux: the web block when brudr-web is ready, else the side-by-side window.
+        lin = esiti["browserLinux"]
+        controlla = ["/casa/.local/bin/brudr-web", "--controlla"]
+        pronto = lin["pronto"]
+        self.assertEqual((pronto["aperto"]["attivo"], pronto["aperto"]["visibile"]), ("browser", True))
+        self.assertFalse(pronto["chiuso"]["visibile"])
+        self.assertEqual(pronto["esecuzioni"], [controlla, controlla], "no side-by-side window")
+        self.assertEqual(pronto["aperto"]["falliti"], [])
+        for caso in ("manca", "assente"):
+            e = lin[caso]
+            self.assertFalse(e["aperto"]["visibile"], caso)
+            self.assertEqual(e["esecuzioni"],
+                             [controlla, ["/casa/.local/bin/brudr-pannello", "browser", "https://www.google.com/"]] * 2, caso)
         rev = esiti["revisioni"]
         riga = lambda k: (rev[k]["attivo"], rev[k]["visibile"], rev[k]["pannello"])
         self.assertEqual(riga("aperto"), ("revisioni", True, "revisioni"))

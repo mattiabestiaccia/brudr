@@ -19,7 +19,7 @@ Decisioni del 23 novembre 2026 (D1 blocchi del layout per nome, D2 Superfile non
 | Quota | `quota-brs --tui` (`quota-axi --tui` se manca) | no | no |
 | Tasti | `brudr-tasti`: i tasti dell'utente in tutti i programmi, cercati con fzf | no | no |
 | Private | `fish --private` | sì | no |
-| Browser | WebKit nativo (macOS 14+) | no | no |
+| Browser | WebKit nativo (macOS 14+); su Linux Chromium sopra il blocco, piazzato da Hyprland con `brudr-web` | no | no |
 
 Privato vuol dire: il terminale porta l'etichetta di core `brudr.private=1` dalla nascita, e il lettore dei terminali degli agenti non lo elenca e non lo legge.
 
@@ -36,6 +36,8 @@ Privato vuol dire: il terminale porta l'etichetta di core `brudr.private=1` dall
 | `test_laterale.mjs` | prove di `agenti` e `stato-icone`: `node --test personal/pannelli/test_laterale.mjs` (`tipi.js`, `dati.js` e le due mod contro un brudr finto) |
 | `test-dati/brudr-pannelli.json`, `test-dati/brudr-verticale.json` | i due layout come li faceva `crea-layout` prima di `brudr-verticale-2`: `test_pannelli.py` controlla che restino uguali byte per byte |
 | `test-dati/albero-verticale.json` | la barra di `brudr-verticale` (larga e a binario) com'era prima di `brudr-verticale-2`, chiamata per chiamata, come `albero-orizzontale.json` |
+| `brudr-web` | aiutante Linux dei blocchi web: brudr gli scrive una riga JSON per ogni cambio (`show`, `hide`, `close`) e lui tiene una finestra Chromium, con un profilo per home, sopra il blocco con Hyprland 0.56 (`hl.dsp...`); `--controlla` dice se Hyprland, `hyprctl` e Chromium ci sono (vedi `personal/omarchy/README.md`, §3.1) |
+| `test_brudr_web.py` | prove di `brudr-web`: `python3 -B personal/pannelli/test_brudr_web.py` (`hyprctl` e `chromium` finti nel `PATH`) |
 | `mods/stato-laterale/` | mod: la barra di stato di `brudr-verticale` dentro la barra laterale, sopra Settings (copia di `workspace-status`, che resta intatta) |
 | `mods/pannelli/schede.js` | la scheda nuova a tre pannelli (pioggia, programma, pioggia): scelte, comando e proporzioni |
 | `mods/revisioni/` | mod del pannello Revisioni: `main.js` (elenco, PR da preparare e scheda breve, testata D, barra ad albero, carte, diff, tendina di conferma, note), `dati.js` (lettura di `pagina.json` e delle PR aperte, messaggio di «Prepara», argomenti di `pr-revisione-clic`, diff, URL della sessione Lavish), `icone/` |
@@ -135,7 +137,7 @@ env HERDR_APP_HOME=$HOME/.config/brudr-prova brudr
 ```
 
 Poi `ctrl-shift-l` fino a «brudr verticale 2».
-Su Linux / Omarchy (percorsi XDG, `~/.local/bin`, regola Hyprland, finestra Browser affiancata, `grim`/`slurp` e `installa-pannelli`), vedi `personal/omarchy/README.md`.
+Su Linux / Omarchy (percorsi XDG, `~/.local/bin`, regola Hyprland, Browser con Chromium sopra il blocco o finestra affiancata, `grim`/`slurp` e `installa-pannelli`), vedi `personal/omarchy/README.md`.
 
 ## Limiti noti
 
