@@ -43,16 +43,101 @@ export function ordinaElenco(revisioni) {
   return [...lista.filter(aperta), ...lista.filter((r) => !aperta(r))];
 }
 
-/** `pr-revisione-ai elenco --json` output, or { errore }. */
+/**
+ * `pr-revisione-ai elenco --json` output, or { errore }. `aperte` is null when elenco has no
+ * `aperte` key (an executor that does not read GitHub yet): the panel then shows no «Da preparare».
+ */
 export function leggiElenco(r) {
   if (!r || r.code !== 0) return { errore: testoErrore(r, "pr-revisione-ai elenco non ha risposto") };
   try {
     const d = JSON.parse(r.stdout);
     if (!d || !Array.isArray(d.revisioni)) return { errore: "pr-revisione-ai elenco: risposta senza revisioni" };
-    return { revisioni: ordinaElenco(d.revisioni), mostrate: d.mostrate, totale: d.totale };
+    const aperte = Array.isArray(d.aperte) ? d.aperte.map(voceAperta).filter(Boolean) : null;
+    return { revisioni: ordinaElenco(d.revisioni), mostrate: d.mostrate, totale: d.totale,
+      aperte, lettoAlle: aperte ? d.letto_alle ?? null : null, erroreAperte: aperte ? testoErroreAperte(d.errore) : null };
   } catch {
     return { errore: "pr-revisione-ai elenco: risposta non leggibile" };
   }
+}
+
+// ---- the open PRs (elenco's `aperte`: what the executor read from GitHub)
+
+/** A repository as GitHub names it, and a PR number: the only parts of a PR that build a URL or a message. */
+export const REPO_VALIDO = /^[A-Za-z0-9][\w.-]{0,99}\/[\w.-]{1,100}$/;
+export const LUNGHEZZA_DESCRIZIONE = 20000;
+
+/**
+ * One entry of `aperte`, or null when it has no valid repository and number. The fields:
+ * repo ("owner/name"), numero, titolo, autore, bozza (true for a draft), aggiornata (ISO time or
+ * epoch seconds), descrizione (the PR's body, Markdown), preparata (a review exists), nome (the
+ * review's name when preparata). Everything but repo and numero is GitHub text: shown, never run.
+ */
+export function voceAperta(x) {
+  if (!x || typeof x !== "object") return null;
+  const repo = String(x.repo ?? ""), numero = Number(x.numero);
+  if (!REPO_VALIDO.test(repo) || !Number.isInteger(numero) || numero <= 0) return null;
+  const testo = (v) => (typeof v === "string" ? v : "");
+  return {
+    repo, numero, titolo: testo(x.titolo), autore: testo(x.autore), bozza: x.bozza === true || x.stato === "bozza",
+    aggiornata: x.aggiornata ?? null, descrizione: testo(x.descrizione), preparata: x.preparata === true,
+    nome: typeof x.nome === "string" && x.nome ? x.nome : null,
+  };
+}
+
+/** elenco's `errore` for the open PRs: a text, or { owner: text } when it is per owner. */
+function testoErroreAperte(e) {
+  if (!e) return null;
+  if (typeof e === "string") return e.slice(0, 400);
+  if (typeof e === "object") {
+    const t = Object.entries(e).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ");
+    return t ? t.slice(0, 400) : null;
+  }
+  return null;
+}
+
+export const chiavePr = (x) => `${x?.repo ?? ""}#${x?.numero ?? ""}`;
+
+/** The PRs that have no review: in `aperte` without preparata, and no review of the list for the same PR. */
+export function daPreparare(aperte, revisioni) {
+  if (!Array.isArray(aperte)) return [];
+  const preparate = new Set((revisioni ?? []).map(chiavePr));
+  return aperte.filter((v) => !v.preparata && !preparate.has(chiavePr(v)));
+}
+
+/** The PR's address, built from its repository and number only (never from GitHub's text). */
+export const urlPr = (v) => `https://github.com/${v.repo}/pull/${v.numero}`;
+
+/** The first message of the agent «Prepara» starts: only the PR's address, never its title or body. */
+export const messaggioPrepara = (v) =>
+  `Prepara la revisione della PR ${urlPr(v)} con pr-revisione-ai: prepara, scheletro, completa, genera. Non aprirla in Lavish.`;
+
+/** The agent «Prepara» starts: the first installed one of knownAgents (most picked first), or null. */
+export function agenteDa(lista) {
+  return (Array.isArray(lista) ? lista : []).find((a) => a?.installed && Array.isArray(a.run) && a.run.length > 0) ?? null;
+}
+
+/**
+ * The PR's body, safe to draw: no image is fetched (a Markdown image becomes a link, an HTML
+ * <img> goes), and a very long body is cut. Links open only on a click.
+ */
+export function descrizioneSicura(testo) {
+  let t = String(testo ?? "");
+  if (t.length > LUNGHEZZA_DESCRIZIONE) t = `${t.slice(0, LUNGHEZZA_DESCRIZIONE)}\n\n…`;
+  return t
+    .replace(/<img\b[^>]*>/gi, "[immagine]")
+    .replace(/!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, url) => `[immagine${alt ? `: ${alt}` : ""}](${url})`)
+    .replace(/!\[([^\]\n]*)\]\[/g, "[$1][");
+}
+
+/** How long ago: «ora», «12 min fa», «3 h fa», «5 g fa». An ISO time or epoch seconds; null when not readable. */
+export function quanto(t, ora = Date.now()) {
+  const ms = typeof t === "number" ? t * 1000 : typeof t === "string" ? Date.parse(t) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const s = Math.max(0, Math.round((ora - ms) / 1000));
+  if (s < 60) return "ora";
+  if (s < 3600) return `${Math.floor(s / 60)} min fa`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h fa`;
+  return `${Math.floor(s / 86400)} g fa`;
 }
 
 export function testoErrore(r, prima) {

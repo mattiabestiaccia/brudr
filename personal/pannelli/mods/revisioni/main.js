@@ -14,17 +14,23 @@
 //   the executor as `pr-revisione-clic nota`: they wait in the review's events for an agent.
 // - Nothing here answers nextCommand(): `herdr-app do revisioni.<anything>` reaches no
 //   code, so no key, script or agent can start an operation; only a click can.
+// - With the open PRs the executor read from GitHub (elenco's `aperte`), the list has a second
+//   group, «Da preparare»: a PR with no review opens a short card (its data, its description,
+//   «Apri su GitHub», «Prepara»), with no operation (operations need a signed view). «Prepara»
+//   opens a space on the active space's machine with its most picked agent, whose first message
+//   carries only the PR's address. Without `aperte` the list is as it always was.
 // - V1 prototype for comparison: «Lavish» shows the same review's Lavish session in the
 //   web block `revisioni-web` of the panel stack, by rewriting that block's URL in the
 //   layout file (a web block has no API: a new URL recreates the view).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window } from "herdr";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
+import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window, spaces, knownAgents } from "herdr";
 import {
   STATI, coloreTono, IMMAGINE, MAX_IMMAGINI, ATTESA_S, leggiElenco, leggiPagina, albero, sezioneScelta,
   elementoCarta, paragrafi, cella, piano, operazioni, offerte, statoDopo, argomentiClic, leggiRisposta, rigaEsito,
   parseDiff, statoFile, titoloSenzaNumero, senzaTab, portaLavish, urlLavish, conUrl, trova, testoErrore,
   parole, paletteRevisione, tinta, conAlfa, mescola, tonoCarta, avvisoTesta, tabellaSenzaTesta, larghezzaCarta, colonneTabella, paroleLarga, ETICHETTA,
+  daPreparare, chiavePr, urlPr, messaggioPrepara, agenteDa, descrizioneSicura, quanto,
 } from "./dati.js";
 
 const STACK = "panel-body", PANEL = "panel", BLOCCO = "revisioni", WEB = "revisioni-web";
@@ -54,6 +60,7 @@ export default class Revisioni extends View {
     this.conferma = null; this.inCorso = null; this.esito = null; this.statoEsito = null; this.usata = null;
     this.nota = null; this.immagini = []; this.mandaNota = false; this.menu = false;
     this.allargato = false; this.prima = null; this.mostrato = false;
+    this.pr = null; this.preparando = false; // the short card of an open PR with no review
     this.linea = InputState.new({ placeholder: "" });
     this.testo = TextareaState.new({ placeholder: "", rows: 3 });
     this.testoNota = TextareaState.new({ placeholder: "La nota per l'agente", rows: 3 });
@@ -142,8 +149,14 @@ export default class Revisioni extends View {
     cx.notify();
   }
 
+  // A PR with no review: the short card, with no operation.
+  apriPr(v, cx) {
+    this.modo = "pr"; this.pr = v; this.esito = null;
+    cx.notify();
+  }
+
   torna(cx) {
-    this.modo = "elenco"; this.r = null; this.pagina = null; this.conferma = null; this.nota = null;
+    this.modo = "elenco"; this.r = null; this.pr = null; this.pagina = null; this.conferma = null; this.nota = null; this.esito = null;
     this.adegua();
     this.caricaElenco(cx);
     cx.notify();
@@ -288,6 +301,40 @@ export default class Revisioni extends View {
     cx.notify();
   }
 
+  // ---- an open PR with no review: «Prepara» and «Apri su GitHub»
+
+  // A review of this PR is in the list now (prepared since the card opened), or GitHub's list says so.
+  preparata(v) {
+    return Boolean(v?.preparata) || (this.elenco?.revisioni ?? []).some((r) => chiavePr(r) === chiavePr(v));
+  }
+
+  // A click on «Prepara»: a space on the active space's machine, its most picked agent, and the
+  // first message with only the PR's address (title and body are GitHub's text, not trusted).
+  prepara(v, cx) {
+    if (this.preparando || this.preparata(v)) return;
+    const macchina = spaces().find((s) => s.active)?.machine ?? null;
+    this.preparando = true;
+    this.esito = null;
+    cx.spawn(async (cx) => {
+      try {
+        const agente = agenteDa(await knownAgents({ on: macchina }));
+        if (!agente) throw new Error(`nessun agente installato ${macchina ? `su ${macchina}` : "su questo computer"}`);
+        run("space.new", { machine: macchina ?? "", argv: agente.run, task: messaggioPrepara(v) });
+        this.esito = { testo: `Spazio aperto ${macchina ? `su ${macchina} ` : ""}con ${agente.name ?? agente.run[0]}: prepara la revisione.`, tono: "verde" };
+      } catch (e) {
+        this.esito = { testo: `Prepara non è riuscito: ${testoErrore(e, "errore sconosciuto")}`, tono: "rosso" };
+      } finally {
+        this.preparando = false;
+        cx.notify();
+      }
+    });
+    cx.notify();
+  }
+
+  apriGithub(v) {
+    exec(OPEN(), [urlPr(v)]);
+  }
+
   // ---- V1: the same review in the panel's web block, on its Lavish session
 
   lavish(r, cx) {
@@ -324,7 +371,7 @@ export default class Revisioni extends View {
     }
     this.adegua();
     const t = theme();
-    const corpo = this.modo === "revisione" ? this.revisione(cx, t) : this.lista(cx, t);
+    const corpo = this.modo === "revisione" ? this.revisione(cx, t) : this.modo === "pr" && this.pr ? this.schedaPr(cx, t) : this.lista(cx, t);
     return v_flex().id("revisioni").size_full().min_h(0).min_w(0).bg(t.chrome).text_color(t.foreground).text_size(12.5).child(corpo);
   }
 
@@ -372,9 +419,12 @@ export default class Revisioni extends View {
 
   lista(cx, t) {
     const e = this.elenco, righe = e?.revisioni ?? [];
+    const da = e?.aperte ? daPreparare(e.aperte, righe) : null;
     const testa = h_flex().h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().text_size(13).child("Revisioni"))
       .when(Boolean(e), (x) => x.child(div().text_size(11).text_color(t.dim).child(`${e.mostrate} di ${e.totale}`)))
+      .when(Boolean(da), (x) => x.child(div().id("conta-da-preparare").px(6).h(18).flex().items_center().rounded(9).bg(t.raised).border(1).border_color(t.border)
+        .text_size(11).text_color(da.length ? t.ansi3 : t.dim).tooltip("PR aperte su GitHub senza revisione").child(`Da preparare: ${da.length}`)))
       .child(div().flex_1())
       .child(this.bottone("elenco-aggiorna", null, (_e, cx) => this.caricaElenco(cx), t, { icona: "aggiorna", aiuto: "Rileggi l'elenco" }));
     const vuoto = (testo, colore = t.dim) => div().p(14).text_size(12).text_color(colore).child(testo);
@@ -383,6 +433,7 @@ export default class Revisioni extends View {
     else if (!e) contenuto = vuoto("Lettura delle revisioni…");
     else if (!righe.length) contenuto = vuoto("Nessuna revisione preparata. Un agente la prepara con pr-revisione-ai prepara, poi genera.");
     else contenuto = v_flex().p(6).gap(2).children(righe.map((r, i) => this.rigaElenco(r, i, righe, t)));
+    if (da && e) contenuto = v_flex().child(contenuto).child(this.gruppoDaPreparare(da, e, t));
     return v_flex().size_full().min_h(0)
       .child(testa)
       .when(Boolean(this.erroreElenco && righe.length), (x) => x.child(div().px(12).py(4).text_size(11).text_color(t.ansi1).child(this.erroreElenco)))
@@ -408,6 +459,65 @@ export default class Revisioni extends View {
           .child(`${r.note_non_lette} ${r.note_non_lette === 1 ? "nota" : "note"}`)))
         .child(this.bottone(`rev-lavish-${r.nome}`, null, (_e, cx) => this.lavish(r, cx), t,
           { icona: "lavish", aiuto: "La stessa revisione nella pagina Lavish (prototipo V1)" })));
+  }
+
+  // The second group: the open PRs on GitHub with no review, with when GitHub was read.
+  gruppoDaPreparare(da, e, t) {
+    const letto = quanto(e.lettoAlle);
+    const proprietari = new Set(da.map((v) => v.repo.split("/")[0]));
+    return v_flex().id("gruppo-da-preparare").p(6).gap(2).mt(4).pt(8).border_t(1).border_color(t.border)
+      .child(h_flex().px(6).pb(4).gap(8).items_center()
+        .child(div().font_semibold().text_size(12).child("Da preparare"))
+        .child(div().text_size(11).text_color(t.dim).child(String(da.length)))
+        .child(div().flex_1())
+        .when(Boolean(letto), (x) => x.child(div().text_size(11).text_color(t.dim).tooltip("Quando l'esecutore ha letto GitHub").child(`GitHub letto ${letto}`))))
+      .when(Boolean(e.erroreAperte), (x) => x.child(div().id("errore-aperte").px(6).pb(4).text_size(11).text_color(t.ansi1).child(e.erroreAperte)))
+      .when(!da.length, (x) => x.child(div().px(6).py(4).text_size(12).text_color(t.dim).child("Nessuna PR aperta senza revisione.")))
+      .children(da.map((v) => this.rigaPr(v, proprietari.size > 1, t)));
+  }
+
+  rigaPr(v, conProprietario, t) {
+    const aggiornata = quanto(v.aggiornata);
+    const nomeRepo = conProprietario ? v.repo : v.repo.split("/")[1];
+    return h_flex().id(`pr-${v.repo.replace("/", "-")}-${v.numero}`).min_h(44).px(10).py(6).gap(10).items_center().rounded(7).cursor_pointer()
+      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.apriPr(v, cx))
+      .child(this.badge(v.bozza ? "bozza" : "aperta", t))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_size(12.5).child(v.titolo || chiavePr(v)))
+        .child(h_flex().gap(6).text_size(11).text_color(t.dim)
+          .child(div().truncate().child(`${nomeRepo}#${v.numero}`))
+          .when(Boolean(v.autore), (x) => x.child(div().truncate().child(v.autore)))
+          .when(Boolean(aggiornata), (x) => x.child(div().flex_none().child(aggiornata)))));
+  }
+
+  // ---- the short card of a PR with no review: data, description, «Apri su GitHub», «Prepara»; no operation
+
+  schedaPr(cx, t) {
+    const v = this.pr, gia = this.preparata(v), aggiornata = quanto(v.aggiornata);
+    const barra = h_flex().h(34).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(this.bottone("indietro", "Revisioni", (_e, cx) => this.torna(cx), t, { icona: "indietro" }))
+      .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(chiavePr(v)));
+    const fatto = (etichetta, valore) => v_flex().gap(1).min_w(0)
+      .child(div().text_size(10.5).text_color(t.dim).child(etichetta)).child(div().text_size(12).child(valore));
+    const testata = v_flex().flex_none().px(14).pt(12).pb(10).gap(8).border_b(1).border_color(t.border)
+      .child(h_flex().gap(12).items_start()
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(paletteRevisione(t).titolo).child(v.titolo || chiavePr(v)))
+        .child(this.badge(v.bozza ? "bozza" : "aperta", t)))
+      .child(h_flex().flex_wrap().gap_x(18).gap_y(6).items_start()
+        .child(fatto("Repository", v.repo)).child(fatto("PR", `#${v.numero}`))
+        .when(Boolean(v.autore), (x) => x.child(fatto("Autore", v.autore)))
+        .when(Boolean(aggiornata), (x) => x.child(fatto("Aggiornata", aggiornata))))
+      .child(h_flex().gap(6).items_center()
+        .when(!gia, (x) => x.child(this.bottone("pr-prepara", this.preparando ? "Apro lo spazio…" : "Prepara la revisione", (_e, cx) => this.prepara(v, cx), t,
+          { primario: true, spento: this.preparando, aiuto: "Apre uno spazio con un agente che prepara la revisione di questa PR" })))
+        .when(gia, (x) => x.child(div().id("pr-gia-preparata").text_size(12).text_color(t.muted).child("Revisione già preparata: è nel gruppo Revisioni.")))
+        .child(this.bottone("pr-github", "Apri su GitHub", () => this.apriGithub(v), t, { aiuto: urlPr(v) })))
+      .when(Boolean(this.esito), (x) => x.child(this.rigaEsitoVista(t)));
+    const descrizione = v.descrizione.trim()
+      ? TextView.markdown("pr-descrizione", descrizioneSicura(v.descrizione))
+      : div().text_color(t.dim).child("La PR non ha descrizione.");
+    return v_flex().size_full().min_h(0).child(barra).child(testata)
+      .child(div().id("pr-descrizione-scorri").flex_1().min_h(0).overflow_y_scrollbar().p(14).text_size(12.5).child(descrizione));
   }
 
   badge(stato, t) {

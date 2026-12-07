@@ -77,9 +77,12 @@ export const TextView = { markdown: (id, t) => globalThis.ELEMENTO("markdown", t
 const b = () => globalThis.BRUDR;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 export const exec = (c, a, o) => b().exec(c, a, o);
+export const spaces = () => clone(b().spazi);
+export const machines = () => clone(b().macchine);
+export const knownAgents = async (o) => b().agentiNoti(o);
 export const home = () => b().home;
 export const appHome = () => "${APP}";
-export const readTextFile = async (p) => b().leggi(p);
+export const readTextFile = async (p, o) => b().leggi(p, o);
 export const writeTextFile = async (p, testo, atteso) => b().scrivi(p, testo, atteso);
 export const watchFolder = (d) => b().guarda(d);
 export const layout = () => clone(b().layout);
@@ -147,7 +150,10 @@ export function metodi(e, out = new Set()) {
 export class Banco {
   /**
    * opzioni: { exec(cmd, args, opts) -> {code, stdout, stderr} (may be async),
-   * file: Map(path -> text) or "disco" (read the real files), home, attesaReale: cx.sleep waits for real }.
+   * file: Map(path -> text) or "disco" (read the real files), home, attesaReale: cx.sleep waits for real,
+   * spazi: spaces() (one active space here by default), macchine: machines() (this one by default),
+   * agenti: knownAgents() as { [machine or ""]: list } (a function of the machine is fine too) }.
+   * A file of another machine is the key "<machine>:<path>" of the Map.
    */
   static async crea(opzioni = {}) {
     const dir = moduli();
@@ -165,6 +171,10 @@ export class Banco {
     this.file.set?.(`${APP}/layouts/${NOME_LAYOUT}.json`, JSON.stringify(this.layout, null, 2) + "\n");
     this.chiamate = []; this.comandi = []; this.avvisi = []; this.errori = [];
     this.comandiChiesti = 0;
+    this.spazi = o.spazi ?? [{ id: "sp1", active: true, machine: null, tabs: [] }];
+    this.macchine = o.macchine ?? [{ name: null, layout: "ready" }];
+    this.agenti = o.agenti ?? { "": [{ name: "Claude", run: ["claude"], installed: true }] };
+    this.agentiChiesti = []; this.letture = [];
     this.condivisi = new Map();
     this.pendenti = new Set(); this.attese = []; this.timer = [];
     globalThis.BRUDR = this;
@@ -172,14 +182,22 @@ export class Banco {
 
   // ---- herdr
   async exec(cmd, args = [], opts = {}) {
-    this.chiamate.push({ cmd, args: [...args], timeout: opts.timeout });
+    this.chiamate.push({ cmd, args: [...args], timeout: opts.timeout, ...(opts.on != null ? { on: opts.on } : {}) });
     return await this.execFn(cmd, args, opts);
   }
-  leggi(p) {
+  leggi(p, o = {}) {
+    this.letture.push({ p, on: o?.on ?? null });
     if (this.file === "disco") {
       try { return fs.readFileSync(p, "utf8"); } catch { return null; }
     }
-    return this.file.get(p) ?? null;
+    return this.file.get(o?.on ? `${o.on}:${p}` : p) ?? null;
+  }
+  agentiNoti(o = {}) {
+    const m = o?.on ?? "";
+    this.agentiChiesti.push(m);
+    const l = typeof this.agenti === "function" ? this.agenti(m) : this.agenti[m];
+    if (l instanceof Error) throw l;
+    return l ?? [];
   }
   scrivi(p, testo, atteso) {
     if (this.file === "disco") throw new Error("not in the test");
