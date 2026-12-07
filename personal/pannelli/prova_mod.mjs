@@ -57,6 +57,8 @@ class Brudr {
     this.condivisi = new Map(); // the mods' shared keys
     this.comandi = []; // every run(name, args)
     this.elencoRevisioni = []; // what pr-revisione-ai elenco answers
+    this.macchine = [{ name: null, layout: "ready" }]; // machines()
+    this.elenchiRemoti = {}; // machine -> its list (null: it fails; absent: no pr-revisione-ai there)
     this.fileChrome = null;
     this.chrome = null;
     this.scritto = "";
@@ -160,8 +162,15 @@ class Brudr {
     return null;
   }
 
-  // exec: the fake pr-revisione-ai answers the list set in elencoRevisioni (null: it fails); mkdir does nothing.
-  exec(comando) {
+  // exec: the fake pr-revisione-ai answers the list set in elencoRevisioni (null: it fails); on another
+  // machine (sh with `on`) the one in elenchiRemoti; mkdir does nothing.
+  exec(comando, args, o) {
+    if (o?.on) {
+      (this.chiamateRemote ??= []).push(o.on);
+      const l = this.elenchiRemoti[o.on];
+      if (comando !== "sh" || args?.[3] !== "pr-revisione-ai" || l === undefined) return { code: 127, stdout: "", stderr: "non c'è" };
+      return l === null ? { code: 1, stdout: "", stderr: "boom" } : { code: 0, stdout: JSON.stringify({ mostrate: l.length, totale: l.length, revisioni: l }), stderr: "" };
+    }
     if (comando.endsWith("/pr-revisione-ai")) {
       return this.elencoRevisioni === null ? { code: 1, stdout: "", stderr: "boom" }
         : { code: 0, stdout: JSON.stringify({ mostrate: this.elencoRevisioni.length, totale: this.elencoRevisioni.length, revisioni: this.elencoRevisioni }), stderr: "" };
@@ -244,10 +253,11 @@ export const layout = () => clone(b().chrome);
 export const theme = () => new Proxy({}, { get: (_t, k) => String(k) });
 export const run = (n, a) => b().run(n, a);
 export const hc = async (args) => b().hc(args);
-export const exec = async (c, a) => b().exec(c, a);
+export const exec = async (c, a, o) => b().exec(c, a, o);
+export const machines = () => clone(b().macchine);
 export const home = () => "/casa";
 export const appHome = () => "${APP}";
-export const readTextFile = async (p) => b().file.get(p) ?? null;
+export const readTextFile = async (p, o) => b().file.get(o?.on ? o.on + ":" + p : p) ?? null;
 export const writeTextFile = async (p, testo, atteso) => {
   if ((b().file.get(p) ?? null) !== atteso) throw new Error("stale snapshot");
   b().file.set(p, testo);
@@ -592,6 +602,20 @@ async function pallino() {
   out.riavvio = { ...stato(), fileUguale: b.file.get(VISTE) === prima };
   await apertaDa("../x", 3); // a name that is not a review's: nothing written
   out.nomeStorto = { viste: Object.keys(JSON.parse(b.file.get(VISTE))), falliti: b.falliti };
+  // Another connected machine: its reviews light the dot under «<machine>:<name>», a machine
+  // without pr-revisione-ai is not a source, one that fails keeps its last list, and opening the
+  // review there puts it out with the head read on that machine.
+  b.macchine = [{ name: null, layout: "ready" }, { name: "omarchy", layout: "ready" }, { name: "senza", layout: "ready" }, { name: "spenta", layout: "unavailable" }];
+  b.file.set(`omarchy:${CART}/o-r-1/pagina.json`, pagina("fffffff"));
+  b.elenchiRemoti = { omarchy: [rev("o-r-1", "aperta", 1)] };
+  b.chiamateRemote = [];
+  await rileggi();
+  out.remota = { ...stato(), macchineChieste: [...new Set(b.chiamateRemote)] };
+  b.elenchiRemoti = { omarchy: null }; // fails: the last list stays
+  await rileggi();
+  out.remotaGuasta = stato();
+  await apertaDa("omarchy:o-r-1", 4);
+  out.remotaVista = stato();
   return out;
 }
 
