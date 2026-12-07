@@ -26,7 +26,8 @@
 //   which does them with its own token. This machine's calls stay as they were.
 // - V1 prototype for comparison: «Lavish» shows the same review's Lavish session in the
 //   web block `revisioni-web` of the panel stack, by rewriting that block's URL in the
-//   layout file (a web block has no API: a new URL recreates the view).
+//   layout file (a web block has no API: a new URL recreates the view). On Linux the
+//   references to the Lavish page (figures, long diffs) are links to that block too.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
 import { exec, home, appHome, readTextFile, writeTextFile, watchFolder, layout, run, shared, setShared, theme, settings, notify, window, spaces, knownAgents, machines } from "herdr";
@@ -455,6 +456,17 @@ export default class Revisioni extends View {
     });
   }
 
+  // A reference to the Lavish page (a card's figure, the rest of a long diff). On Linux a link:
+  // the review's Lavish session in the panel's web block, the Chromium window brudr-web keeps
+  // over it (lavish above). On the Mac it stays text, as before.
+  rimando(el, id, testo, t) {
+    const r = this.r;
+    if (!ehLinux() || !r?.cartella) return el.child(testo);
+    return el.id(id).cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Apri la pagina Lavish nel pannello")
+      .on_click((_e, cx) => this.lavish(r, cx))
+      .child(`${testo} `).child(div().text_color(t.accent).child("Apri nel pannello"));
+  }
+
   // ---- drawing
 
   render(cx) {
@@ -820,7 +832,7 @@ export default class Revisioni extends View {
         .child(div().mt(5).size(6).rounded(3).flex_none().bg(this.tono(ev.tone, t)))
         .child(div().flex_1().min_w(0).child(this.md(`${id}-e${i}`, ev.text, t, { size: 12 })))))))
       .when(Boolean(c.transcript), (e) => e.child(this.trascrizione(id, c.transcript, t)))
-      .when(Boolean(c.figura), (e) => e.child(div().text_size(11.5).text_color(t.dim).child("La figura di questa carta si vede nella pagina Lavish.")))
+      .when(Boolean(c.figura), (e) => e.child(this.rimando(div().text_size(11.5).text_color(t.dim), `${id}-figura`, "La figura di questa carta si vede nella pagina Lavish.", t)))
       .when(Boolean(c.diff?.text), (e) => e.child(this.diff(id, c.diff, t)))
       .when(Boolean(c.action), (e) => e.child(this.azioneCarta(id, c, t)))
       .when(this.conferma?.dove === id, (e) => e.child(this.tendina(t)))
@@ -941,8 +953,8 @@ export default class Revisioni extends View {
       return v_flex().gap(0).child(testa)
         .child(v_flex().mt(2).rounded(6).border(1).border_color(t.border).bg(t.background).text_size(11)
           .children(righe.flatMap((l, i) => this.rigaDiff(id, f, l, `${k}-${i}`, note, t)))
-          .when(f.lines.length > RIGHE_PER_FILE, (e) => e.child(div().p(8).text_color(t.dim)
-            .child(`Altre ${f.lines.length - RIGHE_PER_FILE} righe: si vedono nella pagina Lavish.`))));
+          .when(f.lines.length > RIGHE_PER_FILE, (e) => e.child(this.rimando(div().p(8).text_color(t.dim), `${id}-${k}-altre`,
+            `Altre ${f.lines.length - RIGHE_PER_FILE} righe: si vedono nella pagina Lavish.`, t))));
     }));
   }
 

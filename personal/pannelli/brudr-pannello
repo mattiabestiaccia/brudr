@@ -94,6 +94,9 @@ if [ "$(basename "$0")" = nvim ]; then
   exec "$vero" "${NVIM_PRIVATO[@]}" "$@"
 fi
 
+# The side-by-side browser window, for when brudr's web block cannot work (no brudr-web,
+# no Chromium): the pannelli mod asks `brudr-web --controlla` first. Hyprland 0.56 with the
+# Lua configuration: dispatchers in the form hl.dsp.window.move({ ... }).
 browser_hyprland() { # side-by-side browser window on Hyprland/Omarchy (toggle show/hide)
   local url="${1:-https://www.google.com/}"
   if [ -n "$PROVA" ]; then
@@ -104,7 +107,7 @@ browser_hyprland() { # side-by-side browser window on Hyprland/Omarchy (toggle s
     exec xdg-open "$url"
   fi
   python3 - "$url" <<'PY'
-import json, subprocess, sys, time
+import json, re, subprocess, sys, time
 
 url = sys.argv[1]
 TAG = "brudr-browser"
@@ -117,6 +120,12 @@ def hypr_json(cmd):
 def has_tag(client, want):
     return any(str(t).rstrip("*") == want for t in (client.get("tags") or []))
 
+def window(addr):
+    return f"window = 'address:{addr}'"
+
+def dispatch(expr):
+    subprocess.run(["hyprctl", "dispatch", expr], check=False)
+
 ws = (hypr_json("activeworkspace") or {}).get("id")
 clients = hypr_json("clients") or []
 tagged = [c for c in clients if has_tag(c, TAG)]
@@ -125,11 +134,13 @@ if tagged and ws is not None:
     addr = win["address"]
     cur_ws = (win.get("workspace") or {}).get("name", "")
     cur_id = (win.get("workspace") or {}).get("id")
+    if not re.fullmatch(r"0x[0-9a-fA-F]+", addr or "") or not isinstance(ws, int):
+        sys.exit(1)
     if cur_id == ws and cur_ws != SPECIAL:
-        subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"{SPECIAL},address:{addr}"], check=False)
+        dispatch(f"hl.dsp.window.move({{ workspace = '{SPECIAL}', follow = false, {window(addr)} }})")
     else:
-        subprocess.run(["hyprctl", "dispatch", "movetoworkspace", f"{ws},address:{addr}"], check=False)
-        subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{addr}"], check=False)
+        dispatch(f"hl.dsp.window.move({{ workspace = '{ws}', follow = false, {window(addr)} }})")
+        dispatch(f"hl.dsp.focus({{ {window(addr)} }})")
     sys.exit(0)
 
 before = {c.get("address") for c in clients}
@@ -141,9 +152,10 @@ else:
 for _ in range(30):
     time.sleep(0.1)
     now = hypr_json("clients") or []
-    added = [c for c in now if c.get("address") not in before and c.get("class") != "brudr"]
+    added = [c for c in now if c.get("address") not in before and c.get("class") != "brudr"
+             and re.fullmatch(r"0x[0-9a-fA-F]+", c.get("address") or "")]
     if added:
-        subprocess.run(["hyprctl", "dispatch", "tagwindow", f"+{TAG}", f"address:{added[0]['address']}"], check=False)
+        dispatch(f"hl.dsp.window.tag({{ tag = '+{TAG}', {window(added[0]['address'])} }})")
         break
 PY
 }

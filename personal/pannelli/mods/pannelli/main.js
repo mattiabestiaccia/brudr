@@ -13,7 +13,11 @@
 // keeper only waits when the window opens with the sidebar already hidden.
 //
 // Browser is a regular web block with no core terminal, Revisioni a mod block (mod
-// revisioni, with its web view revisioni-web): neither needs the core. The other children of
+// revisioni, with its web view revisioni-web): neither needs the core. On Linux a web block
+// is a Chromium window that brudr's helper brudr-web keeps over the block with Hyprland: the
+// Browser button shows the block when `brudr-web --controlla` says Hyprland, hyprctl and
+// Chromium are there, else it toggles the side-by-side window of `brudr-pannello browser`.
+// The other children of
 // "panel-body" are terminal blocks by name, so a new address needs no layout change. This mod:
 // - creates a panel's terminal the first time the panel is shown (D5), and again
 //   after a restart, with `hc run --name brudr-<tipo>`; private panels carry the
@@ -465,11 +469,22 @@ export default class Pannelli extends View {
     return stato;
   }
 
+  // Linux: brudr's web block works here (brudr-web --controlla). Asked at each click: cheap,
+  // and it follows an install or a Hyprland session started after brudr.
+  async webLinux() {
+    try {
+      const r = await exec(binPannelli("brudr-web"), ["--controlla"]);
+      return Boolean(r && r.code === 0);
+    } catch {
+      return false;
+    }
+  }
+
   // A panel button: shows the panel (its terminal first), or hides it when shown.
   premi(cx, p) {
     cx.spawn(async (cx) => {
-      if (p.child === "browser" && window()?.platform === "linux") {
-        // On Linux/Hyprland, Browser toggles a tiled side-by-side browser window.
+      if (p.child === "browser" && window()?.platform === "linux" && !(await this.webLinux())) {
+        // No web block here (no Hyprland, no Chromium or no brudr-web): a side-by-side window.
         try {
           const r = await exec(binPannelli("brudr-pannello"), ["browser", p.web?.url ?? "https://www.google.com/"]);
           if (r && r.code !== 0) throw new Error(errore(r));

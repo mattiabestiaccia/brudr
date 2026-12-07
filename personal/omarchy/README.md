@@ -2,7 +2,7 @@
 type: personal-build
 title: brudr su Linux e Omarchy (Hyprland)
 status: ready
-updated: 2026-11-29
+updated: 2026-12-07
 description: Build personale, installazione XDG, trasparenza nativa con blur Hyprland, scorciatoie Linux, pannelli adattati e procedura di ripristino.
 ---
 
@@ -64,6 +64,29 @@ o.window("^brudr$", {
 - `require("default.hypr.glass")()` e `no_blur = false` attivano la sfocatura del desktop dietro i pixel semitrasparenti del workspace.
 - `tag = "+terminal"` fa sì che le scorciatoie universali `Super+C` e `Super+V` di Omarchy inviino `Ctrl+Shift+C` (`terminal.copy`) e `Ctrl+Shift+V` (`terminal.paste`) a `brudr`.
 
+### 3.1 Blocco web: Chromium sopra il blocco
+
+Su Linux un blocco `web` del layout (il pannello **Browser**, la vista `revisioni-web`) è una finestra Chromium che l'aiutante `~/.local/bin/brudr-web` (installato da `installa-pannelli`) tiene sopra il rettangolo del blocco con Hyprland. brudr gli scrive dove sta il blocco; l'aiutante apre Chromium, lo rende mobile e senza bordo, lo piazza sopra il blocco e segue brudr quando la finestra si sposta o cambia workspace. Quando il blocco non si vede, Chromium va nel workspace speciale `special:brudr-web`; quando brudr chiude il layout o esce, Chromium si chiude.
+
+- **Profilo proprio**: un profilo Chromium per ogni home di brudr, in `${XDG_STATE_HOME:-~/.local/state}/brudr/browser/<id>`. Cookie, cronologia e segnalibri non sono quelli del Chromium di tutti i giorni.
+- **Requisiti**: Hyprland 0.56 (dispatcher `hl.dsp...`), `chromium` (oppure il programma in `BRUDR_WEB_CHROMIUM`), `brudr-web` in `~/.local/bin` o nel `PATH` (oppure il percorso in `BRUDR_WEB`). Senza uno di questi il blocco scrive che cosa manca, e il pulsante **Browser** apre la finestra affiancata di `brudr-pannello browser`. `brudr-web --controlla` dice se è tutto pronto.
+- **Fuoco**: quando Chromium ha il fuoco, i tasti vanno a Chromium, anche le scorciatoie di brudr; quelle di Hyprland funzionano. Per tornare a brudr: un clic su brudr.
+- **Limiti**: durante un ridimensionamento Chromium segue con un piccolo ritardo; con brudr a schermo intero il comportamento non è ancora provato.
+
+L'aiutante dà le proprietà senza bordo a ogni finestra che apre. La regola qui sotto è facoltativa: evita che Chromium compaia per un attimo affiancato prima di diventare mobile. Vale solo se `hyprctl clients` mostra la classe `brudr-web` per quella finestra (l'aiutante avvia Chromium con `--class=brudr-web`). Va aggiunta a mano in `~/.config/hypr/brudr.lua`:
+
+```lua
+-- Chromium of brudr's web blocks (brudr-web places it over the block)
+o.window("^brudr-web$", {
+  float = true,
+  border_size = 0,
+  rounding = 0,
+  no_shadow = true,
+  no_blur = true,
+  no_anim = true,
+})
+```
+
 Dopo ogni modifica ricaricare e verificare l'assenza di errori:
 
 ```sh
@@ -86,9 +109,9 @@ hyprctl reload && hyprctl configerrors
 | **Hunk** | Attivo | `hunk diff --watch` (anche via Mise shims), segue la cartella dello spazio attivo. |
 | **Tasti** | Attivo | `brudr-tasti` indicizza anche le scorciatoie globali di Hyprland (`~/.config/hypr/*.lua` e `omarchy-menu-keybindings --print`) e segnala i conflitti con `fzf` e `bat`. |
 | **Private** | Attivo (con fallback) | Usa `fish --private` se installato; finché `fish` non è installato ripiega su `${SHELL:-/bin/bash} --norc --noprofile` senza cronologia e con `nvim` privato primo nel `PATH`. |
-| **Browser** | Attivo via Hyprland | Il pulsante **Browser** apre e commuta una finestra browser affiancata tramite Hyprland (`tag: brudr-browser` / `special:brudr-browser`); il blocco WebKit interno resta solo macOS. |
+| **Browser** | Attivo via Hyprland | Il pulsante **Browser** mostra il blocco web: Chromium sopra il blocco, con un profilo proprio (vedi §3.1). Senza `brudr-web`, Chromium o Hyprland apre e commuta una finestra browser affiancata (`tag: brudr-browser` / `special:brudr-browser`). |
 | **Superfile** | Adattato (XDG + `spf-apri`) | Configurazione XDG (`~/.config/superfile`) e apertura Linux (`obsidian`, `zeditor`/`zed`, `xdg-open`, `foot`) pronte; richiede l'installazione di `superfile` (`spf`) e `nushell` (`nu`) per la vista tabellare. |
-| **Revisioni** | Adattato (`grim` + `slurp`) | UI, `xdg-open` e cattura area (`slurp` + `grim`) pronte; richiede la migrazione degli eseguibili del servizio `pr-revisione-ai` e `pr-revisione-clic` in `~/.local/bin`. |
+| **Revisioni** | Adattato (`grim` + `slurp`) | UI, `xdg-open` e cattura area (`slurp` + `grim`) pronte; richiede la migrazione degli eseguibili del servizio `pr-revisione-ai` e `pr-revisione-clic` in `~/.local/bin`. «Lavish» e i rimandi alla pagina Lavish (figure, diff lunghi) la aprono nel blocco web `revisioni-web`. |
 | **Quota** | In attesa strumento | Il wrapper è pronto, ma gli eseguibili `quota-brs` / `quota-axi` non sono ancora installati sulla macchina Linux. |
 
 ## 6. Prove automatiche e prova su profilo isolato
@@ -97,6 +120,7 @@ hyprctl reload && hyprctl configerrors
 # Suite delle mod, dei pannelli, delle chiavi Linux e dell'installer
 node --test personal/pannelli/test_schede.mjs personal/pannelli/test_pallino.mjs personal/pannelli/test_revisioni.mjs
 python3 -B personal/pannelli/test_pannelli.py
+python3 -B personal/pannelli/test_brudr_web.py
 python3 -B personal/pannelli/test_spf_apri.py
 python3 -B personal/pannelli/test_tasti.py
 python3 -B personal/pannelli/test_keys_linux.py

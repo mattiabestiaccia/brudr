@@ -46,7 +46,7 @@ mkdir -p -m 700 "$pannelli_cfg/tmp" "$app_home"
 mkdir -p "$app_home/mods" "$app_home/layouts" "$app_home/data/pannelli/tasti"
 
 # Copy panel helper programs (copies, not symlinks into the editable checkout).
-for prog in brudr-pannello brudr-tasti spf-apri; do
+for prog in brudr-pannello brudr-tasti spf-apri brudr-web; do
     cp "$here/$prog" "$bin_dir/$prog"
     chmod 755 "$bin_dir/$prog"
 done

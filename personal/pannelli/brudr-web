@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""brudr-web: the Chromium window of brudr's web blocks on Linux, kept by Hyprland.
+
+brudr (src/window/web_panel/linux.rs) starts it at the first visible web block:
+  brudr-web --home <app home> --pid <brudr's process id>
+and writes one JSON line on its standard input for each change:
+  {"op": "show", "id": "browser", "url": "https://...", "rect": [x, y, w, h], "window": [w, h]}
+  {"op": "hide", "id": "browser"}
+  {"op": "close", "id": "browser"}
+`rect` is the block's rectangle inside brudr's window and `window` that window's size, in
+logical pixels. The helper:
+- opens one Chromium window per block, normal (tabs, address bar), with a Chromium profile of
+  this app home ($XDG_STATE_HOME/brudr/browser/<id>), never the everyday one;
+- finds the window by Chromium's process id in `hyprctl clients -j`, makes it floating, without
+  border, rounding, shadow, blur or animation, and puts it over the block: brudr's window
+  position plus the block's rectangle, on brudr's workspace;
+- on hide moves it to the special workspace brudr-web, on close closes it;
+- follows brudr: on Hyprland's events (.socket2.sock), and once a second while a window shows;
+- at the end of its input (brudr closed the web blocks, or quit) closes Chromium.
+
+  brudr-web --controlla   exits 0 when Hyprland, hyprctl and Chromium are there (the pannelli
+                          mod asks it before showing the Browser block)
+
+Hyprland 0.56 with the Lua configuration: dispatchers have the form
+  hyprctl dispatch "hl.dsp.window.move({ x = 10, y = 20, window = 'address:0x...' })"
+BRUDR_WEB_CHROMIUM names another Chromium program.
+"""
+import hashlib
+import json
+import math
+import os
+import re
+import selectors
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+SPECIALE = "special:brudr-web"
+CLASSE = "brudr-web"
+PROFILO_V = b"brudr/chromium-profile/v1\0"
+# Names and values tried on Hyprland 0.56.2 (no_border and no_rounding are not prop names there).
+PROPRIETA = (("no_shadow", "1"), ("no_blur", "1"), ("no_anim", "1"), ("border_size", "0"), ("rounding", "0"))
+ATTESA_FINESTRA = 15.0  # seconds Chromium has to map its window
+CONTROLLO = 1.0  # seconds between two looks at brudr's window while a block shows
+INDIRIZZO = re.compile(r"0x[0-9a-fA-F]+\Z")
+
+
+# ---- pure parts
+
+
+def cartella_stato(env):
+    s = env.get("XDG_STATE_HOME", "")
+    return s if os.path.isabs(s) else os.path.join(env.get("HOME") or os.path.expanduser("~"), ".local", "state")
+
+
+def profilo(home, stato):
+    """The Chromium profile of one app home: stable for it, distinct from any other."""
+    h = hashlib.sha256(PROFILO_V + os.fsencode(home)).hexdigest()[:32]
+    return os.path.join(stato, "brudr", "browser", h)
+
+
+def argomenti_chromium(chromium, prof, url):
+    return [chromium, f"--user-data-dir={prof}", f"--class={CLASSE}", "--no-first-run",
+            "--no-default-browser-check", "--new-window", url]
+
+
+def lua(s):
+    """A Lua string literal."""
+    s = str(s).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r")
+    return f"'{s}'"
+
+
+def finestra(indirizzo):
+    if not INDIRIZZO.match(indirizzo or ""):
+        raise ValueError(f"not a window address: {indirizzo!r}")
+    return f"window = {lua('address:' + indirizzo)}"
+
+
+def d_float(a):
+    return f"hl.dsp.window.float({{ action = 'on', {finestra(a)} }})"
+
+
+def d_prop(a, nome, valore):
+    return f"hl.dsp.window.set_prop({{ prop = {lua(nome)}, value = {lua(valore)}, {finestra(a)} }})"
+
+
+def d_resize(a, w, h):
+    return f"hl.dsp.window.resize({{ x = {int(w)}, y = {int(h)}, {finestra(a)} }})"
+
+
+def d_move(a, x, y):
+    return f"hl.dsp.window.move({{ x = {int(x)}, y = {int(y)}, {finestra(a)} }})"
+
+
+def d_workspace(a, ws):
+    return f"hl.dsp.window.move({{ workspace = {lua(ws)}, follow = false, {finestra(a)} }})"
+
+
+def d_close(a):
+    return f"hl.dsp.window.close({{ {finestra(a)} }})"
+
+
+def _arrotonda(v):
+    return math.floor(v + 0.5)
+
+
+def rettangolo(brudr, rect):
+    """The block in Hyprland's global coordinates: brudr's window position plus the block's
+    rectangle, with edges rounded so two blocks side by side leave no gap."""
+    ax, ay = brudr["at"]
+    x, y, w, h = rect
+    x0, y0 = _arrotonda(ax + x), _arrotonda(ay + y)
+    return (x0, y0, max(1, _arrotonda(ax + x + w) - x0), max(1, _arrotonda(ay + y + h) - y0))
+
+
+def spazio(client):
+    """The workspace of a client as a dispatcher wants it: the id, special:<name> or name:<name>."""
+    ws = client.get("workspace") or {}
+    nome, id_ = ws.get("name"), ws.get("id")
+    if isinstance(id_, int) and nome in (None, str(id_)):
+        return str(id_)
+    if isinstance(nome, str) and nome.startswith("special:"):
+        return nome
+    if nome:
+        return f"name:{nome}"
+    return None
+
+
+def scegli_brudr(clients, pid, misura=None):
+    """brudr's window among the clients: one of its process, mapped, the closest to its size."""
+    suoi = [c for c in clients if c.get("pid") == pid and c.get("mapped", True) and not c.get("hidden", False)
+            and isinstance(c.get("at"), list) and isinstance(c.get("size"), list)]
+    if not suoi:
+        return None
+    if not misura:
+        return suoi[0]
+    return min(suoi, key=lambda c: abs(c["size"][0] - misura[0]) + abs(c["size"][1] - misura[1]))
+
+
+def riconcilia(cr, brudr, rect, nascosto, chiesto=None):
+    """The dispatchers that bring Chromium's window `cr` where its block wants it.
+
+    rect: the block's rectangle inside brudr's window. nascosto: the block is not shown.
+    chiesto: the size last asked; a size Chromium refuses (its minimum) is not asked again.
+    Returns (dispatchers, size asked)."""
+    a = cr["address"]
+    out = []
+    if not cr.get("floating"):
+        out.append(d_float(a))
+    if nascosto or brudr is None or rect is None:
+        if spazio(cr) != SPECIALE:
+            out.append(d_workspace(a, SPECIALE))
+        return out, chiesto
+    x, y, w, h = rettangolo(brudr, rect)
+    ws = spazio(brudr)
+    if ws and spazio(cr) != ws:
+        out.append(d_workspace(a, ws))
+    nuovo = bool(out)  # floated or moved: Hyprland may have changed its size and place
+    if nuovo or (list(cr.get("size") or []) != [w, h] and chiesto != (w, h)):
+        out.append(d_resize(a, w, h))
+        chiesto = (w, h)
+    if nuovo or list(cr.get("at") or []) != [x, y] or out:
+        out.append(d_move(a, x, y))
+    return out, chiesto
+
+
+def leggi_riga(riga):
+    """A protocol line as a dict, or None when it is not one."""
+    try:
+        m = json.loads(riga)
+    except ValueError:
+        return None
+    if not isinstance(m, dict) or m.get("op") not in ("show", "hide", "close"):
+        return None
+    if not isinstance(m.get("id"), str) or not m["id"]:
+        return None
+    if m["op"] != "show":
+        return {"op": m["op"], "id": m["id"]}
+    url, rect, win = m.get("url"), m.get("rect"), m.get("window")
+    if not isinstance(url, str) or not re.match(r"https?://[^\s/?#]+", url) or any(c.isspace() for c in url):
+        return None
+
+    def numeri(v, n):
+        return (isinstance(v, list) and len(v) == n
+                and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v))
+
+    if not numeri(rect, 4) or rect[2] <= 0 or rect[3] <= 0:
+        return None
+    if win is not None and not numeri(win, 2):
+        return None
+    return {"op": "show", "id": m["id"], "url": url, "rect": [float(x) for x in rect],
+            "window": [float(x) for x in win] if win else None}
+
+
+def eventi(testo):
+    """Hyprland's event names in what socket2 sent, and the unfinished rest."""
+    righe = testo.split("\n")
+    return [r.split(">>", 1)[0] for r in righe[:-1] if r], righe[-1]
+
+
+def controlla(env, which=shutil.which):
+    """What is missing for the web blocks: an empty list when nothing is."""
+    manca = []
+    if not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        manca.append("Hyprland (HYPRLAND_INSTANCE_SIGNATURE is not set)")
+    if not which("hyprctl"):
+        manca.append("hyprctl")
+    if not programma_chromium(env, which):
+        manca.append("chromium")
+    return manca
+
+
+def programma_chromium(env, which=shutil.which):
+    return which(env.get("BRUDR_WEB_CHROMIUM") or "chromium")
+
+
+# ---- Hyprland and Chromium
+
+
+def hyprctl_json(*args):
+    try:
+        r = subprocess.run(["hyprctl", *args, "-j"], capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def dispatch(espr):
+    try:
+        subprocess.run(["hyprctl", "dispatch", espr], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def socket_eventi(env):
+    sig = env.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig:
+        return None
+    for base in (env.get("XDG_RUNTIME_DIR"), "/tmp"):
+        if not base:
+            continue
+        s = None
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(os.path.join(base, "hypr", sig, ".socket2.sock"))
+            s.setblocking(False)
+            return s
+        except OSError:
+            if s is not None:
+                s.close()
+    return None
+
+
+class Pannello:
+    def __init__(self, id_):
+        self.id = id_
+        self.url = None
+        self.rect = None
+        self.nascosto = False
+        self.indirizzo = None
+        self.attesa = None  # when its window was asked for
+        self.noti = set()  # the addresses that were there when it was asked for
+        self.chiesto = None
+
+
+class Aiutante:
+    def __init__(self, home, pid, env):
+        self.pid = pid
+        self.env = env
+        self.chromium = programma_chromium(env)
+        self.profilo = profilo(home, cartella_stato(env))
+        self.pannelli = {}
+        self.processo = None  # Chromium's main process
+        self.lanciatori = []  # a second window's launcher hands it to the main process and ends
+        self.orfani = []  # windows asked for by a block that went before they came: closed on arrival
+        self.misura = None
+
+    def attese(self):
+        return [p for p in self.pannelli.values() if p.attesa is not None]
+
+    def mostrati(self):
+        return [p for p in self.pannelli.values() if p.indirizzo and not p.nascosto]
+
+    def vivo(self):
+        return self.processo is not None and self.processo.poll() is None
+
+    def apri(self, p, clients):
+        """Asks Chromium for the block's window; clients() gives the windows there before it."""
+        if not self.chromium:
+            print("brudr-web: chromium not found", file=sys.stderr)
+            return
+        argv = argomenti_chromium(self.chromium, self.profilo, p.url)
+        os.makedirs(self.profilo, mode=0o700, exist_ok=True)
+        opzioni = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       start_new_session=True)
+        try:
+            if self.vivo():
+                self.lanciatori.append(subprocess.Popen(argv, **opzioni))
+            else:
+                self.processo = subprocess.Popen(argv, **opzioni)
+        except OSError as e:
+            print(f"brudr-web: cannot start chromium: {e}", file=sys.stderr)
+            return
+        p.noti = {c.get("address") for c in clients()}
+        p.attesa = time.monotonic()
+
+    def lascia(self, p):
+        """Closes a block's window, or the one still coming."""
+        if p.indirizzo:
+            dispatch(d_close(p.indirizzo))
+        elif p.attesa is not None:
+            self.orfani.append(p)
+
+    def comando(self, m, clients):
+        id_ = m["id"]
+        p = self.pannelli.get(id_)
+        if m["op"] == "close":
+            if p is not None:
+                self.lascia(p)
+                del self.pannelli[id_]
+            return
+        if m["op"] == "hide":
+            if p is not None:
+                p.nascosto = True
+            return
+        if p is not None and p.url != m["url"]:
+            self.lascia(p)
+            p = None
+        if p is None:
+            p = self.pannelli[id_] = Pannello(id_)
+            p.url = m["url"]
+        p.rect, p.nascosto = m["rect"], False
+        if m["window"]:
+            self.misura = m["window"]
+        if not p.indirizzo and p.attesa is None:
+            self.apri(p, clients)
+
+    def aggiorna(self):
+        """One look at Hyprland's clients: new Chromium windows to their blocks, then every
+        window where its block wants it."""
+        clients = hyprctl_json("clients")
+        if clients is None:
+            return
+        per_indirizzo = {c.get("address"): c for c in clients}
+        for p in self.pannelli.values():
+            if p.indirizzo and p.indirizzo not in per_indirizzo:
+                p.indirizzo = None  # closed by hand: the block's next show opens it again
+        presi = {p.indirizzo for p in self.pannelli.values() if p.indirizzo}
+        ora = time.monotonic()
+        # A launcher that found no running Chromium (it was ending) became the main process.
+        pid = {l.pid: l for l in self.lanciatori}
+        if self.processo is not None:
+            pid[self.processo.pid] = self.processo
+        for p in sorted(self.attese() + self.orfani, key=lambda p: p.attesa):
+            nuovi = [c for c in clients if c.get("pid") in pid
+                     and c.get("address") not in p.noti and c.get("address") not in presi
+                     and INDIRIZZO.match(c.get("address") or "")]
+            if nuovi:
+                p.indirizzo, p.attesa, p.chiesto = nuovi[0]["address"], None, None
+                presi.add(p.indirizzo)
+                if pid[nuovi[0]["pid"]] is not self.processo and not self.vivo():
+                    self.processo = pid[nuovi[0]["pid"]]
+                    self.lanciatori.remove(self.processo)
+                if p in self.orfani:
+                    dispatch(d_close(p.indirizzo))
+                    continue
+                for nome, valore in PROPRIETA:
+                    dispatch(d_prop(p.indirizzo, nome, valore))
+            elif ora - p.attesa > ATTESA_FINESTRA:
+                print(f"brudr-web: no Chromium window for {p.id}", file=sys.stderr)
+                p.attesa = None
+        self.orfani = [p for p in self.orfani if p.attesa is not None]
+        brudr = scegli_brudr(clients, self.pid, self.misura)
+        for p in self.pannelli.values():
+            cr = per_indirizzo.get(p.indirizzo) if p.indirizzo else None
+            if cr is None:
+                continue
+            comandi, p.chiesto = riconcilia(cr, brudr, p.rect, p.nascosto, p.chiesto)
+            for c in comandi:
+                dispatch(c)
+        self.lanciatori = [l for l in self.lanciatori if l.poll() is None]
+
+    def chiudi_tutto(self):
+        if self.attese() or self.orfani:
+            self.aggiorna()  # a window that came after the last look is closed too
+        for p in self.pannelli.values():
+            if p.indirizzo:
+                dispatch(d_close(p.indirizzo))
+        self.pannelli.clear()
+        if self.processo is None:
+            return
+        fine = time.monotonic() + 5
+        while self.processo.poll() is None and time.monotonic() < fine:
+            time.sleep(0.1)
+        for segnale, attesa in ((signal.SIGTERM, 3), (signal.SIGKILL, 1)):
+            if self.processo.poll() is not None:
+                break
+            try:
+                os.killpg(self.processo.pid, segnale)
+            except OSError:
+                self.processo.send_signal(segnale)
+            try:
+                self.processo.wait(attesa)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def esegui(home, pid, env):
+    if controlla(env):
+        print("brudr-web: missing " + ", ".join(controlla(env)), file=sys.stderr)
+        return 3
+    aiutante = Aiutante(home, pid, env)
+    sel = selectors.DefaultSelector()
+    ingresso = sys.stdin.fileno()
+    sel.register(ingresso, selectors.EVENT_READ, "ingresso")
+    sock = socket_eventi(env)
+    if sock is not None:
+        sel.register(sock, selectors.EVENT_READ, "eventi")
+    letto, resto_eventi = b"", ""
+    ultimo = 0.0
+    try:
+        while True:
+            if aiutante.attese() or aiutante.orfani:
+                attesa = 0.1
+            elif aiutante.mostrati():
+                attesa = max(0.0, CONTROLLO - (time.monotonic() - ultimo))
+            else:
+                attesa = None
+            sporco = False
+            for chiave, _ in sel.select(attesa):
+                if chiave.data == "ingresso":
+                    dati = os.read(ingresso, 65536)
+                    if not dati:
+                        return 0
+                    letto += dati
+                    *righe, letto = letto.split(b"\n")
+                    letti = []
+
+                    def clients():  # read once per batch, and only to open a window
+                        if not letti:
+                            letti.append(hyprctl_json("clients") or [])
+                        return letti[0]
+
+                    for riga in righe:
+                        m = leggi_riga(riga.decode("utf-8", "replace"))
+                        if m is not None:
+                            aiutante.comando(m, clients)
+                    sporco = True
+                else:
+                    try:
+                        dati = sock.recv(65536)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        dati = b""
+                    if not dati:
+                        sel.unregister(sock)
+                        sock.close()
+                        sock = None
+                        continue
+                    nomi, resto_eventi = eventi(resto_eventi + dati.decode("utf-8", "replace"))
+                    sporco = sporco or bool(nomi)
+            if sporco or aiutante.attese() or aiutante.orfani or (aiutante.mostrati() and time.monotonic() - ultimo >= CONTROLLO):
+                aiutante.aggiorna()
+                ultimo = time.monotonic()
+    finally:
+        aiutante.chiudi_tutto()
+
+
+def main(argv, env):
+    if argv[1:] == ["--controlla"]:
+        manca = controlla(env)
+        if manca:
+            print("brudr-web: missing " + ", ".join(manca), file=sys.stderr)
+            return 1
+        print("ok")
+        return 0
+    if len(argv) != 5 or argv[1] != "--home" or argv[3] != "--pid" or not argv[4].isdigit():
+        sys.stderr.write("usage: brudr-web --home <app home> --pid <brudr pid> | --controlla\n")
+        return 64
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
+    return esegui(argv[2], int(argv[4]), env)
+
+
+if __name__ == "__main__":
+    # The core gives programs the login session's environment, not a shell's PATH.
+    ambiente = dict(os.environ)
+    ambiente["PATH"] = ":".join(p for p in (ambiente.get("PATH", ""), "/usr/local/bin:/usr/bin:/bin") if p)
+    os.environ["PATH"] = ambiente["PATH"]
+    sys.exit(main(sys.argv, ambiente))

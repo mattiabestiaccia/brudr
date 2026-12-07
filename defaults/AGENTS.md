@@ -226,14 +226,20 @@ A layout is a tree of nodes. Four types:
   terminals as it arranges them), or `{ "agent": "focused" }` (one agent's
   terminal, full size: the one chosen with `agent.focus` / `agent.next`, else
   the focused pane's agent, else the first agent). In personal brudr on
-  macOS 14+, a regular window-layout block can also use
-  `{ "web": { "url": "https://example.com" } }`. This is a person's
+  macOS 14+, and on Linux with Hyprland, a regular window-layout block can
+  also use `{ "web": { "url": "https://example.com" } }`. This is a person's
   browser, not a mod API or an agent-controlled view. It can cover GPUI
   overlays inside its rectangle. Do not put it in tab panes, floating
   blocks or window overlays. `url` is where it starts and where its new
-  tabs open; tabs last until the block goes away. Its ★ saves to the
-  person's bookmarks file `data/brudr-browser/preferiti.txt` (one
-  `<url> <title>` line each, `#` comments); edit it only when asked.
+  tabs open; tabs last until the block goes away. On macOS its ★ saves to
+  the person's bookmarks file `data/brudr-browser/preferiti.txt` (one
+  `<url> <title>` line each, `#` comments); edit it only when asked. On
+  Linux the block is a Chromium window that the `brudr-web` helper (in
+  `~/.local/bin` or `PATH`) keeps over it with Hyprland, with a Chromium
+  profile of this app home; it hides with the block and closes with the
+  layout. Without Hyprland, Chromium or the helper the block says what is
+  missing. Keys go to Chromium while it has the focus: click brudr to
+  come back.
 - `row` / `column`: children side by side / stacked.
 - `stack`: shows one child (`"active": "<child id>"`), with an optional
   `"header"` (a mod that draws tabs, or `"tabs"` for a plain built-in strip).
