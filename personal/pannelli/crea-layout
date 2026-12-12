@@ -34,11 +34,12 @@ column and its stack keep their ids, so the mod's keeper and repairs work unchan
 brudr-verticale-2 ("brudr verticale 2") is brudr-pannelli with one sidebar, which ctrl-shift-b
 shows and hides (its id stays "sidebar"): sidebar | work. No brand row (logo, search), no footer
 (Settings, Add machine), no tab bar, no status bar. The sidebar, from the top: Spaces with the spazi
-mod (machine headers with the logo and color of Omarchy and the Mac); Agents with
-the agenti mod (workers under their first mate, colors by kind, grouped by machine too); the tabs
-and the panel buttons ("sidebar-schede", mod pannelli with props.laterale, its only pannelli block);
-two icons for machine, folder and branch, and for settings, palette and search ("sidebar-icone",
-mod stato-icone). Pane headers at the bottom, as in brudr-verticale.
+mod (each machine with its name, logo and color, its spaces with an icon and under each space its
+tabs); Agents with the agenti mod (icon and name, colored by the session's kind, workers under their
+first mate); the foot ("sidebar-piede", mod pannelli with props.piede, its only pannelli block): the
+machine's icon and the one button of the panels, whose menu has the panels, settings, palette and
+search. The panels' column stays where brudr-pannelli has it (on the right); the mod moves it to the
+bottom in the layout file when asked. Pane headers at the bottom, as in brudr-verticale.
 """
 import copy
 import json
@@ -155,10 +156,8 @@ def verticale(pannelli):
 
 
 TITOLO_VERTICALE_2 = "brudr verticale 2"
-SCHEDE_LATERALI = "sidebar-schede"  # LATERALE in mods/pannelli/blocchi.js
-SCHEDE_LATERALI_PX = 220  # header, about four tabs, one row of panel icons
-ICONE_LATERALI = "sidebar-icone"
-ICONE_LATERALI_PX = 40
+PIEDE = "sidebar-piede"  # PIEDE in mods/pannelli/blocchi.js
+PIEDE_PX = 44  # one row of two icons
 
 
 def verticale2(pannelli):
@@ -191,9 +190,8 @@ def verticale2(pannelli):
     lati = sidebar[0]["children"]
     dopo = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-lists"][0] + 1
     lati[dopo:dopo] = [
-        {"id": SCHEDE_LATERALI, "type": "block", "size": {"px": SCHEDE_LATERALI_PX},
-         "content": {"mod": "pannelli", "props": {"laterale": True}}},
-        {"id": ICONE_LATERALI, "type": "block", "size": {"px": ICONE_LATERALI_PX}, "content": {"mod": "stato-icone"}},
+        {"id": PIEDE, "type": "block", "size": {"px": PIEDE_PX},
+         "content": {"mod": "pannelli", "props": {"piede": True}}},
     ]
     d["title"] = TITOLO_VERTICALE_2
     return d

@@ -7,10 +7,15 @@
 // With props.verticale (the layout brudr-verticale) it draws the same bar as a column
 // left of the work area (see verticale below); the keeper is the same. A layout has one
 // pannelli block, always shown: two would be two keepers, a hidden one none.
-// With props.laterale (the layout brudr-verticale-2) it draws the tabs and the panel buttons
-// (icons) as a section at the bottom of the sidebar (see laterale below). That block is in the
-// sidebar, which ctrl-shift-b hides: a copy keeps running while hidden once it has shown, so the
-// keeper only waits when the window opens with the sidebar already hidden.
+// With props.piede (the layout brudr-verticale-2, 12 December 2026) it draws the sidebar's foot:
+// the machine's icon and the one button of the panels (see piede below), which opens their menu,
+// a popup of this mod (props.menu): the eight panels, then Settings, Commands, Search, and the
+// panels' column: fixed beside the work area or a dropdown over it (props.tendina is the
+// dropdown's title bar), on the right or at the bottom (blocchi.js COLONNA). The menu and the keys
+// reach the keeper as mod commands (piede.js comandoDi). The tabs live in Spaces (mod spazi).
+// That block is in the sidebar, which ctrl-shift-b hides: a copy keeps running while hidden once
+// it has shown, so the keeper only waits when the window opens with the sidebar already hidden;
+// and a mod command reaches only a shown copy, so the keys work while the sidebar shows.
 //
 // Browser is a regular web block with no core terminal, Revisioni a mod block (mod
 // revisioni, with its web view revisioni-web): neither needs the core. On Linux a web block
@@ -37,9 +42,11 @@
 //   and a click on the button shows the view again while its terminal lives.
 // Programs never exit on their own: brudr-pannello restarts them in a loop.
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, window, settings, nextCommand, setShared, props, machines } from "herdr";
-import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara } from "./blocchi.js";
+import { h_flex, v_flex, ScrollHandle, HoverCard } from "gpui-base";
+import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, closeOverlay, window, settings, nextCommand, setShared, props, machines, keys, updates } from "herdr";
+import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara,
+  ICONA_PANNELLI, COLONNA, TENDINA, colonnaDi, TENDINE, soloFissa, disponi } from "./blocchi.js";
+import { tastoPalette, tastoDi, dove, breve, aspettoMacchina, comandoDi } from "./piede.js";
 import { SCHEDE, ELENCO, schedaDi, apriScheda } from "./schede.js";
 import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, CHIAVE_VALIDA, argomentiRemoti, macchineRemote, chiaveDi } from "./nuove.js";
 
@@ -84,6 +91,8 @@ function errore(r) {
 
 export default class Pannelli extends View {
   init(_props, cx) {
+    // The panels' menu and the dropdown's title bar are popups of this mod: no keeper there.
+    if (props()?.menu || props()?.tendina) return;
     this.creando = new Set();
     this.errori = {};
     this.ultima = null;
@@ -109,6 +118,11 @@ export default class Pannelli extends View {
       for (;;) {
         let comando;
         try { comando = await nextCommand(); } catch { return; } // the app is shutting down
+        const c = comandoDi(comando);
+        if (c) {
+          this.comando(cx, c);
+          continue;
+        }
         const s = schedaDi(comando);
         if (!s) continue;
         const attivo = spaces().find((x) => x.active);
@@ -251,7 +265,7 @@ export default class Pannelli extends View {
   // space's choice (closed if it never had one), and opening or closing it
   // records it. A panel whose block is gone is not asked for.
   syncPanel(space, panel, body) {
-    if (!space || !panel) return;
+    if (!space || !panel || this.tendinaAttiva()) return; // the dropdown is not remembered per space
     const presenti = (body?.children ?? []).map((c) => c.id);
     // A view counts as its panel: the space remembers the panel, not the view.
     const now = panel.hidden || !body?.active ? null : pannelloDi(body.active)?.child ?? body.active;
@@ -466,6 +480,11 @@ export default class Pannelli extends View {
     } else {
       this.ultima = null;
     }
+    const tendina = this.tendinaAttiva() ? this.tendinaAperta() : null;
+    if (tendina?.p.segue) {
+      const dir = cartella();
+      if (dir && dir !== this.cartellaHunk) cx.spawn(async () => { await this.scriviCartella(tendina.p, dir); });
+    }
     return stato;
   }
 
@@ -482,6 +501,10 @@ export default class Pannelli extends View {
 
   // A panel button: shows the panel (its terminal first), or hides it when shown.
   premi(cx, p) {
+    if (this.tendinaAttiva() && !soloFissa(p)) {
+      this.premiTendina(cx, p);
+      return;
+    }
     cx.spawn(async (cx) => {
       if (p.child === "browser" && window()?.platform === "linux" && !(await this.webLinux())) {
         // No web block here (no Hyprland, no Chromium or no brudr-web): a side-by-side window.
@@ -532,7 +555,156 @@ export default class Pannelli extends View {
     run("layout.resize", { id: BARRA, px: stretta(larghezza) ? (tornata >= SOGLIA ? tornata : LARGA) : BINARIO });
   }
 
+  // ---- the panels' column of brudr-verticale-2: fixed or a dropdown, right or bottom (blocchi.js)
+
+  colonna() {
+    return colonnaDi(shared(COLONNA));
+  }
+
+  // The dropdown applies only to the sidebar's foot (brudr-verticale-2); the other layouts keep
+  // their fixed column as it was.
+  tendinaAttiva() {
+    return Boolean(props()?.piede) && this.colonna().variante === "tendina";
+  }
+
+  // A mod command from the panels' menu or a key (piede.js comandoDi).
+  comando(cx, c) {
+    if (c.tipo === "pannello") {
+      const p = PANNELLI.find((x) => x.child === c.child);
+      if (p) this.premi(cx, p);
+    } else if (c.tipo === "variante") this.cambiaVariante(cx);
+    else if (c.tipo === "posizione") this.cambiaPosizione(cx);
+    cx.notify();
+  }
+
+  // The dropdown open now, with its panel, or null. Its window closes by itself when its terminal
+  // ends: a panel without a live terminal is not open.
+  tendinaAperta() {
+    const d = shared(TENDINA);
+    const p = d && typeof d === "object" ? PANNELLI.find((x) => x.child === d.child) : null;
+    return p && record(p) ? { ...d, p } : null;
+  }
+
+  // The dropdown: a window over the work area (a layout with a title bar of this mod and the panel's
+  // terminal by name), a share of the window's size for its side; it remembers where it was dropped.
+  apriTendina(cx, p, creato) {
+    const { posizione } = this.colonna();
+    const misure = TENDINE[posizione];
+    const apri = () => {
+      const overlay = openOverlay({ kind: "window", key: `pannelli-tendina-${posizione}`, width: misure.width, height: misure.height,
+        layout: { id: "tendina", type: "column", children: [
+          { id: "tendina-testa", type: "block", size: { px: 30 }, content: { mod: "pannelli", props: { tendina: p.child } } },
+          { id: "tendina-corpo", type: "block", content: { terminal: nomeDi(p) } },
+        ] } });
+      setShared(TENDINA, { child: p.child, overlay });
+    };
+    // A block attached to a name that did not exist yet stays dark: a moment for the new terminal.
+    if (creato) cx.timer.after(300, () => apri());
+    else apri();
+  }
+
+  chiudiTendina() {
+    const d = shared(TENDINA);
+    if (d?.overlay) closeOverlay(d.overlay);
+    if (d) setShared(TENDINA, null);
+  }
+
+  // A panel as a dropdown: a second click closes it; another panel takes its place.
+  premiTendina(cx, p) {
+    cx.spawn(async (cx) => {
+      if (this.tendinaAperta()?.child === p.child) {
+        this.chiudiTendina();
+        cx.notify();
+        return;
+      }
+      const creato = await this.garantisci(p);
+      if (creato === null) {
+        cx.notify();
+        return;
+      }
+      if (p.segue) {
+        const dir = cartella();
+        if (dir) await this.scriviCartella(p, dir);
+      }
+      this.chiudiTendina(); // one dropdown at a time
+      this.apriTendina(cx, p, creato);
+      cx.notify();
+    });
+  }
+
+  // Fixed <-> dropdown; the panel shown goes along.
+  cambiaVariante(cx) {
+    const c = this.colonna();
+    const variante = c.variante === "fissa" ? "tendina" : "fissa";
+    setShared(COLONNA, { ...c, variante });
+    if (variante === "tendina") {
+      const { p, visibile } = this.attivo();
+      if (visibile && p && !soloFissa(p)) {
+        run("layout.hide", { id: "panel" });
+        this.premiTendina(cx, p);
+      }
+    } else {
+      const d = this.tendinaAperta();
+      this.chiudiTendina();
+      // A fresh view: the block was not drawn while the dropdown showed its terminal.
+      if (d && this.haBlocco(d.p)) this.mostra(cx, d.p, true);
+    }
+  }
+
+  // Right <-> bottom: the fixed column moves in the layout file (in both variants: Browser and
+  // Revisioni stay in it); an open dropdown opens again on the other side.
+  cambiaPosizione(cx) {
+    const c = this.colonna();
+    const posizione = c.posizione === "destra" ? "basso" : "destra";
+    setShared(COLONNA, { ...c, posizione });
+    this.disponiFile(cx, posizione);
+    const d = this.tendinaAperta();
+    if (d) {
+      this.chiudiTendina();
+      this.apriTendina(cx, d.p, false);
+    }
+  }
+
+  // Writes the column's side into the layout file, which brudr applies (as the repairs do).
+  disponiFile(cx, posizione) {
+    const nome = shared("layout");
+    if (typeof nome !== "string" || !nome) return;
+    cx.spawn(async (cx) => {
+      const file = `${appHome()}/layouts/${nome}.json`;
+      try {
+        for (let i = 1; ; i++) {
+          const testo = await readTextFile(file);
+          if (typeof testo !== "string") throw new Error(`layouts/${nome}.json not found`);
+          const r = disponi(testo, posizione);
+          if (r.errore) throw new Error(r.errore);
+          if (!r.cambiato) break;
+          try {
+            await writeTextFile(file, r.testo, testo); // only over the text just read
+            break;
+          } catch (e) {
+            if (i >= TENTATIVI) throw e;
+          }
+        }
+      } catch (e) {
+        notify({ title: "pannelli", body: `Colonna dei pannelli non spostata: ${String(e?.message ?? e).slice(0, 160)}`, level: "error" });
+      }
+      cx.notify();
+    });
+  }
+
+  // On the first render of the foot: the layout file (rewritten by an install) on the side chosen.
+  allinea(cx) {
+    if (this.allineata) return;
+    this.allineata = true;
+    const { posizione } = this.colonna();
+    const padre = trova(layout(), "work-body");
+    const voluto = posizione === "basso" ? "column" : "row";
+    if (padre && padre.type !== voluto) this.disponiFile(cx, posizione);
+  }
+
   render(cx) {
+    if (props()?.menu) return this.menu();
+    if (props()?.tendina) return this.testaTendina();
     // The revisioni mod asks (shared) to mark a review seen: opened in the panel.
     const apertura = shared(APERTA);
     if (apertura && apertura.n != null && apertura.n !== this.aperta) {
@@ -613,9 +785,9 @@ export default class Pannelli extends View {
     const finestra = (el) => el.when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
       .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
       .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
-    if (props()?.laterale) {
-      return this.laterale({ t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
-        acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova, larghezza: trova(root, SIDEBAR)?.size?.px });
+    if (props()?.piede) {
+      this.allinea(cx);
+      return this.piede({ t, msg, daVedere, larghezza: trova(root, SIDEBAR)?.size?.px });
     }
     if (props()?.verticale) {
       return this.verticale({ t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
@@ -705,61 +877,105 @@ export default class Pannelli extends View {
       .when(Boolean(msg), el => el.child(errore()));
   }
 
-  // The section of brudr-verticale-2 (props.laterale), at the bottom of the sidebar: a header with
-  // "+", the active space's tabs (the wheel scrolls them), then the panel buttons as a row of icons
-  // that wraps. On the sidebar's rail (under RAIL px) one column of icons: tabs, "+", panels.
-  // Every icon is flex_none (see verticale).
-  laterale(d) {
-    const { t, shown, active, stop, button, programma, nome, colori, eventi, segui, icona, gira, attende, chiudi,
-      acceso, nuoveRevisioni, pallinoRevisioni, pallinoPrivato, colorePulsante, msg, nuova } = d;
+  // The sidebar's foot of brudr-verticale-2 (props.piede): the machine's icon (the one Spaces shows
+  // for the machine of the focus) with its card (machine, folder, branch), and the one button of the
+  // panels, which opens their menu; a purple dot for new reviews, the accent one for an update.
+  // On the sidebar's rail (under RAIL px) both are smaller. Every icon is flex_none (see verticale).
+  piede(d) {
+    const { t, msg } = d;
     const binario = binarioLaterale(d.larghezza);
-    const scheda = (c, i) => {
-      const program = programma(c), name = nome(c, program), mostrato = c.zoomed ? `${name} Z` : name;
-      if (binario) {
-        const segno = program?.icon ? icona(program, 16).flex_none() : div().text_size(12).font_semibold().child((name.trim()[0] ?? "?").toUpperCase());
-        return eventi(colori(segui(div().id(`tab-${c.id}`).relative().size(32).flex_none().flex().items_center().justify_center().rounded(7), i), c), c, i)
-          .tooltip(mostrato)
-          .child(segno)
-          .when(c.status === "working", el => el.child(div().absolute().top(1).right(1).child(gira(9))))
-          .when(attende(c), el => el.child(div().absolute().top(3).right(3).size(6).rounded(3).bg(t[c.status])));
-      }
-      return eventi(colori(segui(h_flex().id(`tab-${c.id}`).h(28).flex_none().px(8).gap(7).rounded(7).items_center().text_size(12.8), i), c), c, i)
-        .tooltip(mostrato)
-        .when(Boolean(program?.icon), el => el.child(icona(program, 14).flex_none()))
-        .child(div().flex_1().min_w(0).truncate().child(mostrato))
-        .when(c.status === "working", el => el.child(gira(12)))
-        .when(attende(c), el => el.child(div().size(6).rounded(3).flex_none().bg(t[c.status])))
-        .when(c.active, el => el.child(chiudi(c).flex_none()));
+    const lato = binario ? 20 : 28;
+    const qui = dove(spaces(), panes(), focused());
+    const m = aspettoMacchina(shared("spazi.macchine"), qui.macchina);
+    const pronto = Boolean(updates()?.app?.ready);
+    const scheda = () => v_flex().id("scheda").min_w(200).max_w(360).p(6).gap(2).rounded(8).bg(t.popover).border(1).border_color(t.border)
+      .text_size(12.5).text_color(t.foreground);
+    const riga = (id, etichetta, valore) => h_flex().id(id).min_h(24).px(6).gap(10).items_center()
+      .child(div().w(64).flex_none().text_size(11).text_color(t.dim).child(etichetta))
+      .child(div().flex_1().min_w(0).truncate().child(valore));
+    const segno = m.logo ? image(m.logo).w(14).h(14).flex_none() : svg(m.icona).size(14).flex_none();
+    const cella = (id) => div().id(id).relative().size(lato).flex_none().flex().items_center().justify_center().rounded(binario ? 5 : 7)
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground));
+    const macchina = HoverCard.new("piede-dove").anchor("bottom_left").open_delay(250).close_delay(300)
+      .trigger(cella("piede-macchina").text_color(m.colore ?? t.muted).child(segno))
+      .content(scheda()
+        .child(riga("dove-macchina", "Macchina", m.nome ?? "Questo computer"))
+        .child(riga("dove-percorso", "Percorso", breve(qui.percorso, home()) ?? "—"))
+        .child(riga("dove-ramo", "Ramo", qui.ramo ?? "—")));
+    const pannelli = cella("piede-pannelli").text_color(t.muted).tooltip("Pannelli, impostazioni e comandi")
+      .on_click(() => openOverlay({ mod: "pannelli", kind: "popup", width: 260, height: 440, props: { menu: true } }))
+      .child(svg(ICONA_PANNELLI).size(14).flex_none())
+      .when(d.daVedere.length > 0, (el) => el.child(div().absolute().top(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded(3).bg(t.ansi5)))
+      .when(pronto, (el) => el.child(div().absolute().bottom(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded_full().bg(t.accent)));
+    return h_flex().id("piede").size_full().min_w(0).bg(t.chrome).border_t(1).border_color(t.border).items_center()
+      .when(binario, (el) => el.px(1).gap(1).justify_center())
+      .when(!binario, (el) => el.px(8).gap(4))
+      .child(macchina)
+      .child(pannelli)
+      .when(Boolean(msg), (el) => el.child(div().id("pannelli-errore").flex_none().px(4).text_size(13).font_semibold().text_color(t.blocked).tooltip(msg).child("!")));
+  }
+
+  // The panels' menu (props.menu, a popup opened by the foot's button): the eight panels with their
+  // names, then Settings, Commands and Search (from the gear of stato-icone), then the column's
+  // variant and side, each with its key. A choice closes the menu and reaches the keeper as a mod
+  // command: the keeper's copy is the one that creates terminals and remembers.
+  menu() {
+    const t = theme();
+    const overlay = props()?.overlay;
+    const { p: attuale, visibile } = this.attivo();
+    const tendina = shared(TENDINA);
+    const colonna = colonnaDi(shared(COLONNA));
+    const salvata = shared(NUOVE), daVedere = Array.isArray(salvata) ? salvata : [];
+    const piattaforma = window()?.platform, elenco = keys();
+    const scegli = (azione) => () => {
+      closeOverlay(overlay);
+      azione();
     };
-    const piu = button("tab-new", svg("mods/workspace-chrome/plus.svg").size(14).flex_none(), nuova).tooltip("Nuova scheda");
-    const pulsante = (p) => colorePulsante(div().id(`pannello-${p.child}`).relative().size(28).flex_none().flex().items_center().justify_center().rounded(6), p)
-      .tooltip(p.nome)
-      .child(svg(ICONE[p.child]).size(15).flex_none())
-      .when(nuoveRevisioni(p), el => el.child(div().absolute().top(3).right(3).child(pallinoRevisioni())))
-      .when(Boolean(p.privato), el => el.child(div().absolute().bottom(4).right(4).child(pallinoPrivato(p))));
-    const errore = () => binario
-      ? h_flex().id("pannelli-errore").flex_none().justify_center().mb(6).text_size(13).font_semibold().text_color(t.blocked).tooltip(msg).child("!")
-      : div().id("pannelli-errore").flex_none().mx(16).mb(6).text_size(11).text_color(t.blocked).truncate().tooltip(msg).child(msg);
-    const radice = v_flex().size_full().min_w(0).min_h(0).bg(t.chrome).border_t(1).border_color(t.border)
-      .on_mouse_up("left", () => { this.pressed = null; });
-    const segui_ = (el) => el.on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } });
-    if (binario) {
-      return radice
-        .child(segui_(v_flex().id("tab-scroll").flex_1().min_h(0).py(4).gap(2).items_center().overflow_y_scrollbar().track_scroll(this.scroll))
-          .children(shown.map(scheda))
-          .child(piu)
-          .child(v_flex().id("barra-pannelli").flex_none().mt(4).pt(4).gap(2).items_center().border_t(1).border_color(t.border)
-            .children(PANNELLI.map(pulsante))))
-        .when(Boolean(msg), el => el.child(errore()));
-    }
-    return radice
-      .child(h_flex().id("schede-testa").h(34).flex_none().pl(16).pr(10).pt(6).items_center().justify_between()
-        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Schede"))
-        .child(piu))
-      .child(segui_(v_flex().id("tab-scroll").flex_1().min_h(0).px(8).gap(2).overflow_y_scrollbar().track_scroll(this.scroll))
-        .children(shown.map(scheda)))
-      .child(h_flex().id("barra-pannelli").flex_none().flex_wrap().px(8).py(6).gap(2).border_t(1).border_color(t.border)
-        .children(PANNELLI.map(pulsante)))
-      .when(Boolean(msg), el => el.child(errore()));
+    const voce = (id, icona, testo, azione, { acceso = false, extra = null } = {}) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(6)
+      .text_color(t.foreground).cursor_pointer().when(acceso, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_click(scegli(azione))
+      .child(svg(icona).size(14).flex_none().text_color(acceso ? t.foreground : t.muted))
+      .child(div().flex_1().min_w(0).truncate().child(testo))
+      .when(Boolean(extra), (el) => el.child(extra));
+    const tasto = (testo) => (testo ? div().flex_none().text_size(11).text_color(t.dim).child(testo) : null);
+    const sezione = (testo) => div().px(8).pt(6).pb(2).text_size(11).text_color(t.dim).child(testo);
+    const linea = () => div().h(1).mx(4).my(4).bg(t.border);
+    const segni = (p) => h_flex().flex_none().gap(4).items_center()
+      .when(p.child === "revisioni" && daVedere.length > 0, (el) => el.child(div().size(6).rounded(3).bg(t.ansi5)))
+      .when(Boolean(p.privato), (el) => el.child(div().size(5).rounded(3).bg(t.dim)));
+    const aperto = (p) => (tendina?.child === p.child && colonna.variante === "tendina") || (visibile && attuale === p);
+    return v_flex().id("menu-pannelli").w_full().p(5).bg(t.popover).text_size(12.8)
+      .child(sezione("Pannelli"))
+      .children(PANNELLI.map((p) => voce(`menu-${p.child}`, ICONE[p.child], p.nome, () => run(`pannelli.pannello-${p.child}`), { acceso: aperto(p), extra: segni(p) })))
+      .child(linea())
+      .child(voce("menu-impostazioni", "mods/workspace-chrome/settings.svg", "Impostazioni", () => run("app.settings")))
+      .child(voce("menu-comandi", "mods/terminals-bar/command.svg", "Comandi", () => run("app.palette"), { extra: tasto(tastoPalette(elenco, piattaforma)) }))
+      .child(voce("menu-ricerca", "mods/workspace-chrome/search.svg", "Ricerca", () => run("mod.open", { name: "picker" })))
+      .child(linea())
+      .child(voce("menu-variante", "mods/workspace-chrome/layers.svg", colonna.variante === "fissa" ? "Colonna fissa: passa a tendina" : "Tendina: passa a colonna fissa",
+        () => run("pannelli.variante"), { extra: tasto(tastoDi(elenco, "pannelli.variante", piattaforma)) }))
+      .child(voce("menu-posizione", `mods/workspace-chrome/panel-${colonna.posizione === "basso" ? "right" : "left"}.svg`,
+        colonna.posizione === "destra" ? "A destra: sposta in basso" : "In basso: sposta a destra",
+        () => run("pannelli.posizione"), { extra: tasto(tastoDi(elenco, "pannelli.posizione", piattaforma)) }));
+  }
+
+  // The dropdown's title bar (props.tendina: the panel's child id), in its window: the panel's icon
+  // and name, back to the fixed column, close. A press elsewhere on it drags the window.
+  testaTendina() {
+    const t = theme();
+    const p = PANNELLI.find((x) => x.child === props()?.tendina) ?? null;
+    const stop = (_e, cx) => cx.stop_propagation();
+    const chiudi = () => {
+      closeOverlay(props()?.overlay);
+      setShared(TENDINA, null);
+    };
+    const pulsante = (id, segno, testo, azione) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(testo)
+      .on_mouse_down("left", stop).on_click(azione).child(segno);
+    return h_flex().id("tendina-testa").size_full().min_w(0).px(8).gap(8).items_center().bg(t.chrome).border_b(1).border_color(t.border).text_size(12.5)
+      .when(Boolean(p), (el) => el.child(svg(ICONE[p.child]).size(14).flex_none().text_color(t.muted)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(p?.nome ?? ""))
+      .child(pulsante("tendina-fissa", svg("mods/workspace-chrome/panel-right.svg").size(13).flex_none(), "Nella colonna fissa", () => run("pannelli.variante")))
+      .child(pulsante("tendina-chiudi", svg("mods/pane/close.svg").size(12).flex_none(), "Chiudi", chiudi));
   }
 }

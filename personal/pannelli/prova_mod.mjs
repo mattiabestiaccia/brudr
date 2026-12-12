@@ -6,7 +6,8 @@
 // (test-dati/albero-orizzontale.json keeps it as drawn before the vertical bar existed);
 // with the vertical layout, "verticale" runs the same mod as the bar of brudr-verticale, and
 // "alberoVerticale" is that bar call by call (test-dati/albero-verticale.json keeps it as drawn
-// before brudr-verticale-2); with brudr-verticale-2, "laterale" runs it as the sidebar's section.
+// before brudr-verticale-2); with brudr-verticale-2, "piede" runs it as the sidebar's foot, with
+// the panels' menu, the column moved to the bottom and the dropdown.
 //
 // The fake brudr does what src/window.rs does with a layout, in the parts the
 // mod meets: terminal_ended drops an ended block from the layout in memory;
@@ -249,7 +250,8 @@ export const image = (p) => globalThis.ELEMENTO("image", p);`);
 pacchetto("gpui-base", `
 export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");
-export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };`);
+export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
+export const HoverCard = { new: (id) => globalThis.ELEMENTO("HoverCard", id) };`);
 pacchetto("herdr", `
 const b = () => globalThis.BRUDR;
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -275,7 +277,9 @@ export const writeTextFile = async (p, testo, atteso) => {
 export const watchFolder = () => Promise.reject(new Error("no watch in the fake brudr")); // the mod falls back to its timer
 export const shared = (k) => (k === "layout" ? b().nome : b().condivisi.get(k) ?? null);
 export const notify = (n) => { b().avvisi.push(n.body); return null; };
-export const openOverlay = () => null;
+export const openOverlay = (o) => { const id = "ov" + ((b().overlay ??= []).push(clone(o))); return id; };
+export const closeOverlay = (id) => { (b().chiusi ??= []).push(id); return null; };
+export const updates = () => ({ app: { ready: b().pronto ?? null } });
 export const window = () => clone(b().finestra ?? { platform: "macos", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true });
 export const props = () => clone(b().props);
 export const agents = () => clone(b().agenti ?? []);
@@ -301,6 +305,7 @@ globalThis.ELEMENTO = (tipo = "div", arg = null) => {
       if (k === "child") return (c) => (t.figli.push(c), t.chiamate.push(["child"]), p);
       if (k === "children") return (cs) => (t.figli.push(...cs), t.chiamate.push(["children", cs.length]), p);
       if (k === "when") return (c, f) => (c ? f(p) : p);
+      if (k === "trigger" || k === "content") return (c) => (t.figli.push(c), t.chiamate.push([k]), p);
       // brudr refuses anything but text (herdr-app check: "tooltip(text) expects a string").
       if (k === "tooltip") return (x) => {
         if (typeof x !== "string") globalThis.BRUDR?.falliti.push(`tooltip(${JSON.stringify(x) ?? "undefined"}) on ${t.id ?? t.tipo}`);
@@ -794,61 +799,100 @@ async function verticale() {
   return out;
 }
 
-// The same mod as the sidebar's section of brudr-verticale-2 (props.laterale): header with "+",
-// tabs, panel icons; on the sidebar's rail one column of icons; the keeper as in the other layouts.
-async function laterale() {
+// The same mod as the sidebar's foot of brudr-verticale-2 (props.piede): the machine's icon and the
+// panels' button; its menu (props.menu, another copy); the panels' column moved to the bottom and
+// back (the layout file); the dropdown (a window overlay); the keeper as in the other layouts.
+async function piede() {
   globalThis.MEMORIA = new Map();
   const b = new Brudr(fs.readFileSync(verticale2File, "utf8"), "brudr-verticale-2");
   globalThis.BRUDR = b;
-  b.props = { laterale: true };
+  b.props = { piede: true };
   b.spazi = SPAZI;
   b.finestra = LINUX;
+  b.condivisi.set("spazi.macchine", { "": { nome: "portatile", logo: "mods/spazi/loghi/omarchy.png", colore: "#E5C07B" } });
+  b.tasti = [{ section: "global", action: "app.palette", keys: "ctrl-shift-p" }, { section: "global", action: "pannelli.variante", keys: "ctrl-alt-shift-p" }];
   const v = new Pannelli();
   v.init(null, cx(b));
   await quieto(b, v);
-  const sezione = () => {
-    const e = b.albero._e, lista = trovaElemento(b.albero, "tab-scroll"), riga = trovaElemento(b.albero, "barra-pannelli");
-    return {
-      radice: e.tipo,
-      ids: ids(b.albero),
-      lista: lista?.tipo ?? null,
-      scorre: Boolean(lista && chiamata(lista, "overflow_y_scrollbar")),
-      pannelli: riga?.tipo ?? null,
-      aCapo: Boolean(riga && chiamata(riga, "flex_wrap")),
-      suggerimenti: Object.fromEntries(ids(b.albero).filter((i) => i.startsWith("pannello-") || i.startsWith("tab-"))
-        .map((i) => [i, chiamata(trovaElemento(b.albero, i), "tooltip")?.[0] ?? null])),
-      icone: Object.fromEntries(["files", "neovim", "changes", "revisioni", "quota", "tasti", "privato", "browser"]
-        .map((c) => [c, svgDi(trovaElemento(b.albero, `pannello-${c}`))])),
-      testi: testi(b.albero),
-      restringibili: restringibili(b.albero),
-      falliti: [...b.falliti],
-    };
-  };
-  const out = { larga: sezione() };
-  await clic(b, v, "neovim");
-  out.neovim = esito(b);
-  trova(b.chrome, "sidebar").size = { px: 44 };
+  const vedi = (albero) => ({
+    radice: albero._e.tipo,
+    ids: ids(albero),
+    suggerimenti: Object.fromEntries(ids(albero).map((i) => [i, chiamata(trovaElemento(albero, i), "tooltip")?.[0] ?? null]).filter(([, x]) => x)),
+    immagini: immagini(albero),
+    testi: testi(albero),
+    restringibili: restringibili(albero),
+    lato: chiamata(trovaElemento(albero, "piede-pannelli"), "size")?.[0] ?? null,
+  });
+  const out = { largo: vedi(b.albero) };
+  // The button opens the menu, a popup of this mod.
+  trovaElemento(b.albero, "piede-pannelli").click(null, cx(b));
+  out.apre = b.overlay.at(-1);
+  // The menu: another copy (props.menu) that only sends mod commands.
+  const menu = new Pannelli();
+  b.props = { menu: true, overlay: "ov-menu" };
+  menu.init(null, cx(b));
+  const m = menu.render(cx(b));
+  out.menu = vedi(m);
+  for (const id of ["menu-neovim", "menu-impostazioni", "menu-comandi", "menu-ricerca", "menu-variante", "menu-posizione"]) trovaElemento(m, id).click(null, cx(b));
+  out.menuComandi = b.comandi.splice(0);
+  out.menuChiusi = b.chiusi.splice(0);
+  b.props = { piede: true };
+  // The keeper gets them as mod commands: show Neovim.
+  v.comando(cx(b), { tipo: "pannello", child: "neovim" });
   await quieto(b, v);
-  out.binario = sezione();
-  await clic(b, v, "files");
-  out.filesNelBinario = esito(b);
-  trova(b.chrome, "sidebar").size = { px: 268 };
+  out.neovim = esito(b);
+  // Bottom: the layout file's work-body becomes a column, the column a height.
+  v.comando(cx(b), { tipo: "posizione" });
+  await quieto(b, v);
+  const disco = () => JSON.parse(b.file.get(b.layout));
+  const forma = (n) => ({ tipo: trova(n, "work-body").type, panel: trova(n, "panel").size, min: trova(n, "panel").min });
+  out.basso = { colonna: b.condivisi.get("pannelli.colonna"), disco: forma(disco()), finestra: forma(b.chrome), ...esito(b) };
+  // The dropdown: Neovim leaves the column for a window over the work area.
+  v.comando(cx(b), { tipo: "variante" });
+  await quieto(b, v);
+  out.tendina = { colonna: b.condivisi.get("pannelli.colonna"), tendina: b.condivisi.get("pannelli.tendina"), overlay: b.overlay.at(-1), ...esito(b) };
+  // Another panel: the first dropdown closes, Quota opens; Browser stays in the fixed column.
+  v.comando(cx(b), { tipo: "pannello", child: "quota" });
+  await quieto(b, v);
+  out.altraTendina = { tendina: b.condivisi.get("pannelli.tendina"), chiusi: b.chiusi.splice(0), overlay: b.overlay.at(-1).layout?.children?.[1] ?? null, ...esito(b) };
+  v.comando(cx(b), { tipo: "pannello", child: "browser" });
+  await quieto(b, v);
+  out.browserFisso = esito(b);
+  v.comando(cx(b), { tipo: "pannello", child: "browser" });
+  await quieto(b, v);
+  // The dropdown's title bar: another copy (props.tendina).
+  const testa = new Pannelli();
+  b.props = { tendina: "quota", overlay: "ov-tendina" };
+  testa.init(null, cx(b));
+  const tt = testa.render(cx(b));
+  out.testa = vedi(tt);
+  trovaElemento(tt, "tendina-fissa").click(null, cx(b));
+  out.testaComandi = b.comandi.splice(0).filter(([n]) => !n.startsWith("layout."));
+  b.props = { piede: true };
+  // Back to the fixed column, on the right: Quota shows there.
+  v.comando(cx(b), { tipo: "variante" });
+  v.comando(cx(b), { tipo: "posizione" });
+  await quieto(b, v);
+  out.fissa = { colonna: b.condivisi.get("pannelli.colonna"), tendina: b.condivisi.get("pannelli.tendina"), chiusi: b.chiusi.splice(0),
+    disco: forma(disco()), ...esito(b) };
+  // On the sidebar's rail: smaller icons; an error shows its "!".
+  trova(b.chrome, "sidebar").size = { px: 44 };
   v.errori.quota = "brudr-quota: prova";
   await quieto(b, v);
-  out.errore = testi({ _e: trovaElemento(b.albero, "pannelli-errore") });
+  out.binario = vedi(b.albero);
   delete v.errori.quota;
-  // The keeper: Neovim's terminal killed while shown, brudr saves; the block comes back.
-  await clic(b, v, "neovim");
-  b.uccidi("brudr-nvim");
+  trova(b.chrome, "sidebar").size = { px: 268 };
+  // The keeper: Quota's terminal killed while shown, brudr saves; the block comes back.
+  b.uccidi("brudr-quota");
   b.salva();
   await quieto(b, v);
-  const suDisco = JSON.parse(b.file.get(b.layout));
-  out.custode = { ...esito(b), barreSuDisco: suDisco.children.map((c) => c.id),
-    latoSuDisco: trova(suDisco, "sidebar").children.map((c) => c.id) };
-  out.nuova = trovaElemento(b.albero, "tab-new") ? "tab-new" : null;
-  out.ridimensioni = b.comandi.filter(([n]) => n === "layout.resize");
+  const suDisco = disco();
+  out.custode = { ...esito(b), latoSuDisco: trova(suDisco, "sidebar").children.map((c) => c.id) };
+  out.falliti = [...b.falliti];
   return out;
 }
+// The image and svg paths an element draws, in order.
+const immagini = (e) => (e?._e ? [...(["svg", "image"].includes(e._e.tipo) ? [e._e.arg] : []), ...e._e.figli.flatMap(immagini)] : []);
 
 // The status rows in the sidebar: labels on a wide sidebar, icons with tooltips on its rail.
 async function statoLaterale() {
@@ -894,6 +938,6 @@ if (verticaleFile) {
   out.alberoVerticale = await alberoVerticale();
   out.statoLaterale = await statoLaterale();
 }
-if (verticale2File) out.laterale = await laterale();
+if (verticale2File) out.piede = await piede();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify(out, null, 1));
