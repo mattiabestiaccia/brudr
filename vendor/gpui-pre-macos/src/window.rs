@@ -3901,7 +3901,7 @@ fn display_id_for_screen(screen: id) -> Option<CGDirectDisplayID> {
 
 extern "C" fn blurred_view_init_with_frame(this: &Object, _: Sel, frame: NSRect) -> id {
     unsafe {
-        let view = msg_send![super(this, class!(NSVisualEffectView)), initWithFrame: frame];
+        let view: id = msg_send![super(this, class!(NSVisualEffectView)), initWithFrame: frame];
         // HERDR (from zed-industries/zed#65361, upstream 90d8514): a window-background
         // material, whose tint and extra saturation `blurred_view_update_layer` strips,
         // leaving only the blur. `Selection`, used before, has no `CABackdropLayer` on
