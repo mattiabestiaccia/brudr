@@ -12,7 +12,7 @@ use cocoa::{
     appkit::{
         NSApplication, NSBackingStoreBuffered, NSColor, NSEvent, NSEventModifierFlags, NSEventType,
         NSFilenamesPboardType, NSPasteboard, NSRequestUserAttentionType, NSScreen, NSView,
-        NSViewHeightSizable, NSViewWidthSizable, NSVisualEffectMaterial, NSVisualEffectState,
+        NSViewHeightSizable, NSViewWidthSizable, NSVisualEffectState,
         NSVisualEffectView, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState,
         NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
     },
@@ -3902,9 +3902,15 @@ fn display_id_for_screen(screen: id) -> Option<CGDirectDisplayID> {
 extern "C" fn blurred_view_init_with_frame(this: &Object, _: Sel, frame: NSRect) -> id {
     unsafe {
         let view = msg_send![super(this, class!(NSVisualEffectView)), initWithFrame: frame];
-        // Use a colorless semantic material. The default value `AppearanceBased`, though not
-        // manually set, is deprecated.
-        NSVisualEffectView::setMaterial_(view, NSVisualEffectMaterial::Selection);
+        // HERDR (from zed-industries/zed#65361, upstream 90d8514): a window-background
+        // material, whose tint and extra saturation `blurred_view_update_layer` strips,
+        // leaving only the blur. `Selection`, used before, has no `CABackdropLayer` on
+        // macOS 27, so nothing behind the window was blurred. Raw values, as the cocoa
+        // crate may lack the names: NSVisualEffectMaterialUnderWindowBackground = 21,
+        // NSVisualEffectBlendingModeBehindWindow = 0 (the default, set because blurring
+        // what's behind the window is this view's whole purpose).
+        let _: () = msg_send![view, setMaterial: 21 as NSInteger];
+        let _: () = msg_send![view, setBlendingMode: 0 as NSInteger];
         NSVisualEffectView::setState_(view, NSVisualEffectState::Active);
         view
     }

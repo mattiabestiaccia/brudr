@@ -61,10 +61,12 @@ fn traffic_light_divider_inset(n: &Node, axis: Axis, index: usize, macos: bool, 
     }).reduce(f32::min).unwrap_or(0.0)
 }
 
-/// The top padding a node gets for the system's band at the top (`top_band`):
-/// the root's top-level blocks along a row, or its first one in a column, keep
-/// their background up to the window's edge and their content below the band
-/// (their own top padding added). None for every other node, and without a band.
+/// The top padding a node gets for the system's band at the top (`top_band`).
+/// The root's top-level blocks along a row, or its first one in a column, reach
+/// the window's top edge. One with its own background (a sidebar, with its
+/// controls) keeps its content below the band, its own top padding added; one
+/// without (the terminals' area) uses the band too. None for every other node,
+/// and without a band.
 fn band_padding(root: &Node, n: &Node, band: Pixels) -> Option<Pixels> {
     if band <= px(0.0) {
         return None;
@@ -76,7 +78,7 @@ fn band_padding(root: &Node, n: &Node, band: Pixels) -> Option<Pixels> {
         None => false,
     };
     let own = if n.padding.is_some() { settings::z(pane_size::padding(n).0) } else { px(0.0) };
-    top_level.then(|| band + own)
+    (top_level && n.background.is_some()).then(|| band + own)
 }
 
 fn separator_line(row: bool, width: f32, color: Hsla, top: f32) -> Div {
@@ -5155,17 +5157,18 @@ mod tests {
     #[test]
     fn the_top_band_pads_only_the_root_top_level_blocks() {
         let row: crate::layout::Node = serde_json::from_str(r#"{"id":"root","type":"row","children":[
-            {"id":"side","type":"column","padding":4,"children":[{"id":"inner","type":"block","content":{"terminal":"t"}}]},
+            {"id":"side","type":"column","padding":4,"background":"chrome","children":[{"id":"inner","type":"block","content":{"terminal":"t"}}]},
             {"id":"gone","type":"block","hidden":true,"content":{"terminal":"t"}},
             {"id":"work","type":"block","content":{"terminal":"t"}}]}"#).unwrap();
         let band = px(32.0);
         let find = |id: &str| row.find(id).unwrap().clone();
-        assert_eq!(super::band_padding(&row, &find("work"), band), Some(px(32.0)));
+        // The terminals' area has no background of its own: it uses the band.
+        assert_eq!(super::band_padding(&row, &find("work"), band), None);
         assert_eq!(super::band_padding(&row, &find("side"), band), Some(px(32.0) + crate::settings::z(4.0)));
         assert_eq!(super::band_padding(&row, &find("inner"), band), None);
-        assert_eq!(super::band_padding(&row, &find("work"), px(0.0)), None);
+        assert_eq!(super::band_padding(&row, &find("side"), px(0.0)), None);
         let col: crate::layout::Node = serde_json::from_str(r#"{"id":"root","type":"column","children":[
-            {"id":"top","type":"block","content":{"terminal":"t"}},{"id":"rest","type":"block","content":{"terminal":"t"}}]}"#).unwrap();
+            {"id":"top","type":"block","background":"chrome","content":{"terminal":"t"}},{"id":"rest","type":"block","background":"chrome","content":{"terminal":"t"}}]}"#).unwrap();
         assert_eq!(super::band_padding(&col, col.find("top").unwrap(), band), Some(band));
         assert_eq!(super::band_padding(&col, col.find("rest").unwrap(), band), None);
     }
