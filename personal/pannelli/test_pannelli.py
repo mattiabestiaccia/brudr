@@ -1005,6 +1005,13 @@ class ModPannelli(unittest.TestCase):
         mancanti = [m for m in usate if not os.path.isdir(os.path.join(app, "mods", m))
                     and not os.path.isdir(os.path.join(REPO, "defaults", "mods", m))]
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
+        # Only Herdr's main and brudr verticale 2 are offered, on both computers.
+        impostazioni = json.load(open(os.path.join(app, "settings.json")))
+        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"])
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rifatte = json.load(open(os.path.join(app, "settings.json")))
+        self.assertEqual(rifatte, impostazioni, "a second install keeps the other settings")
         # The web blocks are in every layout, on Linux too: there Chromium covers them (brudr-web).
         self.assertTrue(os.access(os.path.join(bin_, "brudr-web"), os.X_OK))
         for nome in ("brudr-pannelli", "brudr-verticale", "brudr-verticale-2"):

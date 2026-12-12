@@ -337,9 +337,10 @@ export default class Settings extends View {
       .flex_wrap()
       .gap(8)
       .children(
-        // A theme named like a layout (themes/win98.json) is that layout's own.
+        // A theme named like a layout (themes/win98.json) is that layout's own, also
+        // when settings.json's `layouts` leaves the layout out.
         themes()
-          .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
+          .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !(layouts().includes(x.name) || x.name in LOOKS)))
           .map(({ name, colors: c }) => {
           const on = name === current;
           const label = name.replace(/-/g, " ");
