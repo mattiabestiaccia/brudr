@@ -2805,6 +2805,12 @@ impl Window {
         self.platform_window.is_simple_fullscreen()
     }
 
+    /// HERDR: the band at the top that simple fullscreen leaves to the system
+    /// (zero outside simple fullscreen and on screens without one).
+    pub fn simple_fullscreen_top_inset(&self) -> Pixels {
+        self.platform_window.simple_fullscreen_top_inset()
+    }
+
     pub(crate) fn appearance_changed(&mut self, cx: &mut App) {
         self.appearance = self.platform_window.appearance();
 

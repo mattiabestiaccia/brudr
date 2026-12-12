@@ -130,7 +130,13 @@ impl AppWindow {
     pub(super) fn window_frame(&self, tree: AnyElement, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         #[cfg(target_os = "macos")]
         {
-            let _ = window;
+            // Full screen on the desktop covers the notch's menu bar band, where
+            // clicks go to the menu bar: the layout starts below it, and the band
+            // shows the window's own background (tint and blur).
+            let band = window.simple_fullscreen_top_inset();
+            if band > px(0.0) {
+                return div().size_full().flex().flex_col().child(div().flex_none().h(band).w_full()).child(div().flex_1().min_h_0().flex().child(tree)).into_any_element();
+            }
             if self.titlebar() == Titlebar::System {
                 let strip = self.window_drag(div().flex_none().h(px(MAC_STRIP)).w_full(), cx);
                 return div().size_full().flex().flex_col().child(strip).child(div().flex_1().min_h_0().flex().child(tree)).into_any_element();

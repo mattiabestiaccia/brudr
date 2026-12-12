@@ -1243,6 +1243,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn is_simple_fullscreen(&self) -> bool {
         false
     }
+    /// HERDR: the band at the top of the screen, in simple fullscreen, that the
+    /// app should leave free of content (the notch's menu bar band on macOS).
+    fn simple_fullscreen_top_inset(&self) -> Pixels {
+        Pixels::ZERO
+    }
     #[cfg(target_os = "macos")]
     fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
     fn show_character_palette(&self) {}

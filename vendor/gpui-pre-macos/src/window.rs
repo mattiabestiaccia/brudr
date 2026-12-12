@@ -581,6 +581,8 @@ struct SimpleFullscreenState {
     frame: NSRect,
     bounds: Bounds<Pixels>,
     style_mask: NSWindowStyleMask,
+    /// The band at the top the hidden menu bar keeps (see `screen_top_inset`).
+    top_inset: f64,
 }
 
 enum SimpleFullscreenPlan {
@@ -634,8 +636,10 @@ unsafe fn pop_simple_fullscreen_presentation_options() {
 
 // HERDR: on a display with a camera housing, the hidden menu bar keeps the band
 // beside the notch: a pointer there shows the menu bar, which takes the clicks.
-// Simple fullscreen stops below that band (the screen's top safe-area inset;
-// zero on other displays), as AppKit's own fullscreen does.
+// Simple fullscreen still covers the whole screen (the window's background and
+// blur fill the band), and tells the app how tall the band is
+// (`simple_fullscreen_top_inset`) so it lays its content out below it.
+// The screen's top safe-area inset; zero on other displays.
 #[repr(C)]
 #[derive(Clone, Copy)]
 #[allow(dead_code)] // only `top` is read; the rest gives the struct AppKit's layout
@@ -657,10 +661,9 @@ unsafe fn screen_top_inset(screen: id) -> f64 {
     }
 }
 
-/// The frame without its top `inset` (AppKit's origin is the bottom-left corner).
-fn below_top_inset(mut frame: NSRect, inset: f64) -> NSRect {
-    frame.size.height -= inset.clamp(0., frame.size.height);
-    frame
+/// A usable top inset: never negative, never taller than the screen.
+fn clamp_top_inset(inset: f64, screen_height: f64) -> f64 {
+    inset.clamp(0., screen_height.max(0.))
 }
 
 unsafe fn apply_simple_fullscreen_plan(
@@ -935,14 +938,15 @@ impl MacWindowState {
             if screen == nil {
                 return None;
             }
-            let screen_frame =
-                below_top_inset(unsafe { NSScreen::frame(screen) }, unsafe { screen_top_inset(screen) });
+            let screen_frame = unsafe { NSScreen::frame(screen) };
+            let top_inset = clamp_top_inset(unsafe { screen_top_inset(screen) }, screen_frame.size.height);
             let bounds = self.bounds();
 
             self.simple_fullscreen_state = Some(SimpleFullscreenState {
                 frame: unsafe { NSWindow::frame(self.native_window) },
                 bounds,
                 style_mask: unsafe { self.native_window.styleMask() },
+                top_inset,
             });
 
             Some(SimpleFullscreenPlan::Enter { screen_frame })
@@ -2051,6 +2055,11 @@ impl PlatformWindow for MacWindow {
 
     fn is_simple_fullscreen(&self) -> bool {
         self.0.lock().simple_fullscreen_state.is_some()
+    }
+
+    fn simple_fullscreen_top_inset(&self) -> Pixels {
+        let inset = self.0.lock().simple_fullscreen_state.as_ref().map_or(0., |s| s.top_inset);
+        px(inset as f32)
     }
 
     fn is_fullscreen(&self) -> bool {
@@ -4049,13 +4058,11 @@ mod tests {
     }
 
     #[test]
-    fn simple_fullscreen_stops_below_the_notch_band() {
-        let screen = NSRect::new(NSPoint::new(0., 0.), NSSize::new(1512., 982.));
-        let frame = below_top_inset(screen, 32.);
-        assert_eq!((frame.origin.x, frame.origin.y), (0., 0.));
-        assert_eq!((frame.size.width, frame.size.height), (1512., 950.));
-        // No notch: the whole screen, as before.
-        assert_eq!(below_top_inset(screen, 0.).size.height, 982.);
-        assert_eq!(below_top_inset(screen, -5.).size.height, 982.);
+    fn simple_fullscreen_top_inset_is_the_notch_band_or_nothing() {
+        assert_eq!(clamp_top_inset(32., 982.), 32.);
+        // No notch: no band.
+        assert_eq!(clamp_top_inset(0., 982.), 0.);
+        assert_eq!(clamp_top_inset(-5., 982.), 0.);
+        assert_eq!(clamp_top_inset(2000., 982.), 982.);
     }
 }
