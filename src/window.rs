@@ -61,6 +61,24 @@ fn traffic_light_divider_inset(n: &Node, axis: Axis, index: usize, macos: bool, 
     }).reduce(f32::min).unwrap_or(0.0)
 }
 
+/// The top padding a node gets for the system's band at the top (`top_band`):
+/// the root's top-level blocks along a row, or its first one in a column, keep
+/// their background up to the window's edge and their content below the band
+/// (their own top padding added). None for every other node, and without a band.
+fn band_padding(root: &Node, n: &Node, band: Pixels) -> Option<Pixels> {
+    if band <= px(0.0) {
+        return None;
+    }
+    let shown: Vec<&Node> = root.children().iter().filter(|c| !c.hidden).collect();
+    let top_level = match root.axis() {
+        Some(Axis::Row) => shown.iter().any(|c| c.id == n.id),
+        Some(Axis::Column) => shown.first().is_some_and(|c| c.id == n.id),
+        None => false,
+    };
+    let own = if n.padding.is_some() { settings::z(pane_size::padding(n).0) } else { px(0.0) };
+    top_level.then(|| band + own)
+}
+
 fn separator_line(row: bool, width: f32, color: Hsla, top: f32) -> Div {
     div().bg(color)
         .when(row, |d| d.w(px(width)))
@@ -438,6 +456,10 @@ pub struct AppWindow {
     pointer: Point<Pixels>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
+    /// The band at the top that full screen leaves to the system (the notch's
+    /// menu bar band on macOS): the layout's top-level blocks paint into it and
+    /// start their content below it. Zero elsewhere.
+    top_band: Pixels,
     titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,
     focused_pane: Option<String>,
     /// The mod block holding the keyboard for directional navigation.
@@ -538,6 +560,7 @@ impl AppWindow {
             initial_view: std::fs::read_to_string(file("view.json")).ok().and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
             drag_from: None,
+            top_band: px(0.0),
             titlebar_applied: None,
             focused_pane: None,
             focused_block: None,
@@ -4112,6 +4135,9 @@ impl AppWindow {
         let id = n.id.clone();
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().size_full());
         el = apply_look(el, n, focused.contains(&n.id));
+        if let Some(top) = band_padding(&self.chrome, n, self.top_band) {
+            el = el.pt(top);
+        }
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -4941,6 +4967,7 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
 
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.top_band = window.simple_fullscreen_top_inset();
         crate::bench::count(&crate::bench::WINDOW);
         let _timed = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::bench::frame_start();
@@ -5124,6 +5151,24 @@ fn changed_asset_paths(home: &std::path::Path, changed: &[std::path::PathBuf]) -
 mod tests {
     use gpui::{div, point, px, size, Context, IntoElement, Render, TestAppContext, Window};
     use gpui::prelude::*;
+
+    #[test]
+    fn the_top_band_pads_only_the_root_top_level_blocks() {
+        let row: crate::layout::Node = serde_json::from_str(r#"{"id":"root","type":"row","children":[
+            {"id":"side","type":"column","padding":4,"children":[{"id":"inner","type":"block","content":{"terminal":"t"}}]},
+            {"id":"gone","type":"block","hidden":true,"content":{"terminal":"t"}},
+            {"id":"work","type":"block","content":{"terminal":"t"}}]}"#).unwrap();
+        let band = px(32.0);
+        let find = |id: &str| row.find(id).unwrap().clone();
+        assert_eq!(super::band_padding(&row, &find("work"), band), Some(px(32.0)));
+        assert_eq!(super::band_padding(&row, &find("side"), band), Some(px(32.0) + crate::settings::z(4.0)));
+        assert_eq!(super::band_padding(&row, &find("inner"), band), None);
+        assert_eq!(super::band_padding(&row, &find("work"), px(0.0)), None);
+        let col: crate::layout::Node = serde_json::from_str(r#"{"id":"root","type":"column","children":[
+            {"id":"top","type":"block","content":{"terminal":"t"}},{"id":"rest","type":"block","content":{"terminal":"t"}}]}"#).unwrap();
+        assert_eq!(super::band_padding(&col, col.find("top").unwrap(), band), Some(band));
+        assert_eq!(super::band_padding(&col, col.find("rest").unwrap(), band), None);
+    }
 
     #[test]
     fn only_the_chosen_layouts_are_offered_main_first() {
