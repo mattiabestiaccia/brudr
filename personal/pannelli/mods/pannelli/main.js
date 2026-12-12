@@ -93,6 +93,7 @@ export default class Pannelli extends View {
   init(_props, cx) {
     // The panels' menu and the dropdown's title bar are popups of this mod: no keeper there.
     if (props()?.menu || props()?.tendina) return;
+    if (props()?.piede) this.chiudiTendina();
     this.creando = new Set();
     this.errori = {};
     this.ultima = null;
@@ -101,6 +102,7 @@ export default class Pannelli extends View {
     this.daMostrare = null; // a clicked panel whose block is being put back
     this.visti = null; // every child seen in the stack
     this.cartellaHunk = null;
+    this.seguendo = null;
     // The purple dot (nuove.js)
     this.viste = {}; this.teste = {}; this.revisioni = []; this.nuove = null; // null: not computed yet
     this.perMacchina = new Map(); // "" (here) or machine -> its last list
@@ -483,7 +485,14 @@ export default class Pannelli extends View {
     const tendina = this.tendinaAttiva() ? this.tendinaAperta() : null;
     if (tendina?.p.segue) {
       const dir = cartella();
-      if (dir && dir !== this.cartellaHunk) cx.spawn(async () => { await this.scriviCartella(tendina.p, dir); });
+      if (dir && dir !== this.cartellaHunk && !this.seguendo) {
+        this.seguendo = dir;
+        cx.spawn(async (cx) => {
+          await this.scriviCartella(tendina.p, dir);
+          this.seguendo = null;
+          cx.notify();
+        });
+      }
     }
     return stato;
   }
@@ -572,8 +581,8 @@ export default class Pannelli extends View {
     if (c.tipo === "pannello") {
       const p = PANNELLI.find((x) => x.child === c.child);
       if (p) this.premi(cx, p);
-    } else if (c.tipo === "variante") this.cambiaVariante(cx);
-    else if (c.tipo === "posizione") this.cambiaPosizione(cx);
+    } else if (c.tipo === "variante" && props()?.piede) this.cambiaVariante(cx);
+    else if (c.tipo === "posizione" && props()?.piede) this.cambiaPosizione(cx);
     cx.notify();
   }
 
@@ -957,6 +966,13 @@ export default class Pannelli extends View {
       .child(voce("menu-posizione", `mods/workspace-chrome/panel-${colonna.posizione === "basso" ? "right" : "left"}.svg`,
         colonna.posizione === "destra" ? "A destra: sposta in basso" : "In basso: sposta a destra",
         () => run("pannelli.posizione"), { extra: tasto(tastoDi(elenco, "pannelli.posizione", piattaforma)) }));
+  }
+
+  // The dropdown's window closed by any way (its ×, a layout change): the dropdown is not open.
+  async close(_cx) {
+    if (!props()?.tendina) return;
+    const d = shared(TENDINA);
+    if (d?.overlay && d.overlay === props()?.overlay) setShared(TENDINA, null);
   }
 
   // The dropdown's title bar (props.tendina: the panel's child id), in its window: the panel's icon
