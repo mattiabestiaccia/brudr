@@ -632,6 +632,37 @@ unsafe fn pop_simple_fullscreen_presentation_options() {
     }
 }
 
+// HERDR: on a display with a camera housing, the hidden menu bar keeps the band
+// beside the notch: a pointer there shows the menu bar, which takes the clicks.
+// Simple fullscreen stops below that band (the screen's top safe-area inset;
+// zero on other displays), as AppKit's own fullscreen does.
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(dead_code)] // only `top` is read; the rest gives the struct AppKit's layout
+struct NSEdgeInsets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+}
+
+unsafe fn screen_top_inset(screen: id) -> f64 {
+    unsafe {
+        let has_insets: BOOL = msg_send![screen, respondsToSelector: sel!(safeAreaInsets)];
+        if has_insets == NO {
+            return 0.;
+        }
+        let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
+        insets.top
+    }
+}
+
+/// The frame without its top `inset` (AppKit's origin is the bottom-left corner).
+fn below_top_inset(mut frame: NSRect, inset: f64) -> NSRect {
+    frame.size.height -= inset.clamp(0., frame.size.height);
+    frame
+}
+
 unsafe fn apply_simple_fullscreen_plan(
     native_window: id,
     native_view: id,
@@ -904,7 +935,8 @@ impl MacWindowState {
             if screen == nil {
                 return None;
             }
-            let screen_frame = unsafe { NSScreen::frame(screen) };
+            let screen_frame =
+                below_top_inset(unsafe { NSScreen::frame(screen) }, unsafe { screen_top_inset(screen) });
             let bounds = self.bounds();
 
             self.simple_fullscreen_state = Some(SimpleFullscreenState {
@@ -4014,5 +4046,16 @@ mod tests {
     #[test]
     fn display_id_for_screen_returns_none_for_null_screen() {
         assert_eq!(display_id_for_screen(nil), None);
+    }
+
+    #[test]
+    fn simple_fullscreen_stops_below_the_notch_band() {
+        let screen = NSRect::new(NSPoint::new(0., 0.), NSSize::new(1512., 982.));
+        let frame = below_top_inset(screen, 32.);
+        assert_eq!((frame.origin.x, frame.origin.y), (0., 0.));
+        assert_eq!((frame.size.width, frame.size.height), (1512., 950.));
+        // No notch: the whole screen, as before.
+        assert_eq!(below_top_inset(screen, 0.).size.height, 982.);
+        assert_eq!(below_top_inset(screen, -5.).size.height, 982.);
     }
 }
