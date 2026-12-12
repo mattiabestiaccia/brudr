@@ -448,3 +448,11 @@ test("spazi: the header's arrow narrows the sidebar; on the rail only icons, nam
   }
   assert.equal(chiamata(cerca(albero, "scheda-a"), "tooltip")[0], "Claude Code");
 });
+
+test("an agent's tab is named by the session's own title, the program only when the title says nothing", () => {
+  const capo = (title) => ({ tab: "a", terminal: "t1", title, program: { agent: true, name: "Claude Code", key: "claude" } });
+  assert.equal(nomeScheda({ id: "a", name: "1", named: false }, capo("✳ brudr")), "brudr");
+  assert.equal(nomeScheda({ id: "a", name: "1", named: false }, capo("Claude Code")), "Claude Code");
+  assert.equal(nomeScheda({ id: "a", name: "1", named: false }, capo("~/Projects")), "Claude Code");
+  assert.equal(nomeScheda({ id: "a", name: "lavoro", named: true }, capo("✳ brudr")), "lavoro");
+});

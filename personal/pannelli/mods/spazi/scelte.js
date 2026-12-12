@@ -44,9 +44,19 @@ export function capofila(riquadri, tab) {
 }
 
 // A tab's name: the one someone gave it, else what runs in it.
+// For an agent, the session's own title (what the agent set, its status glyph gone), the way the
+// Agents list reads it; the program's name only when the title says nothing more.
 export function nomeScheda(tab, capo) {
   if (tab?.named && tab.name) return tab.name;
-  return capo?.program?.agent ? capo.program.name : capo?.program?.name || (tab?.name && !/^\d+$/.test(tab.name) ? tab.name : "Terminal");
+  if (capo?.program?.agent) {
+    const prog = capo.program.name;
+    const raw = capo.title ?? "";
+    const live = raw.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    const path = /^[~/]|^[A-Za-z]:\\/.test(raw.replace(/^[^\p{L}\p{N}~/]+/u, ""));
+    const telling = live && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== capo.program.key;
+    return telling ? live : prog;
+  }
+  return capo?.program?.name || (tab?.name && !/^\d+$/.test(tab.name) ? tab.name : "Terminal");
 }
 
 /**

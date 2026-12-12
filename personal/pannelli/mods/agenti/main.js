@@ -444,11 +444,12 @@ export default class Agents extends View {
       const idle = a.status === "idle" && !a.focused;
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, machine, pinned) the row names its space.
+      // The row shows the session's name only; the space, when no space header says it, is in the tooltip.
       const full = byPriority || byMachine || a.pinned;
-      const name = full ? [a.space_name || label(a), more].filter(Boolean).join(" \u00b7 ")
-        : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const name = more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const where = full && a.space_name ? `${a.space_name} \u00b7 ${name}` : name;
       const folded = this.folded.has(a.address);
-      const tip = this.suggerimento(name, a.program, a.address, a.status, when, now)
+      const tip = this.suggerimento(where, a.program, a.address, a.status, when, now)
         + (subs.length ? `\n${folded ? "Clic sull'icona: mostra" : "Clic sull'icona: nascondi"} ${subs.length} worker` : "");
       const pic = div().id(`agent-fold-${a.address}`).flex_none()
         .when(subs.length > 0, el => el.on_click((_e, cx) => {
