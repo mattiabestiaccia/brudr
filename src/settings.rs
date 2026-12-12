@@ -407,6 +407,10 @@ pub struct Person {
     pub theme: Option<crate::layout::ThemeChoice>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, String>,
+    /// The layouts offered in Settings and by `layout.switch` without a name
+    /// (personal build); empty offers every one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -468,6 +472,7 @@ impl Default for Person {
             appearance: Appearance::System,
             theme: None,
             colors: BTreeMap::new(),
+            layouts: Vec::new(),
         }
     }
 }
@@ -507,6 +512,8 @@ pub struct Settings {
     pub line_height: f32,
     pub option_as_alt: OptionAsAlt,
     pub sounds: Sounds,
+    /// The person's `layouts`: the ones offered (empty: all).
+    pub layouts: Vec<String>,
 }
 
 /// Attention sounds: when an agent needs you, and when one finished while you
@@ -553,6 +560,7 @@ impl Default for Settings {
             line_height: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             sounds: Sounds::default(),
+            layouts: Vec::new(),
         }
     }
 }
@@ -608,6 +616,7 @@ impl Settings {
             minimum_contrast: person.minimum_contrast,
             line_height: person.line_height,
             option_as_alt: person.option_as_alt,
+            layouts: person.layouts.clone(),
         }
     }
 }
@@ -1014,7 +1023,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), ..Person::default() };
+        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: vec!["main".into()], ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

@@ -745,6 +745,10 @@ What's about the user, never a look:
   apps' links alone. Disk-image and translocated launches don't create it.
   Finder launches load the login shell's PATH, with the usual install
   folders as a fallback.
+- `layouts`: personal build. A list of layout names, e.g.
+  `["main", "brudr-verticale-2"]`: only these are offered in Settings and by
+  `layout.switch` without a name. Empty, missing, or naming none on disk offers every layout. Other
+  layout files stay on disk, and `layout.switch {name}` still shows them.
 - `option_as_alt`: macOS only, `"auto"` (default), `"on"`, `"off"`, `"left"`, or `"right"`.
   Available in Settings → Keyboard.
   `"auto"` sends Option as Alt on US, US International, ABC and ABC-India;

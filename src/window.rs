@@ -162,16 +162,25 @@ fn layout_path(name: &str) -> PathBuf {
 }
 
 /// Layout names on disk, in order: main first, then the rest alphabetically.
-/// A layout whose mods are gone (Zen after the update) isn't offered;
-/// `layout.switch {name}` still reaches it.
+/// A layout whose mods are gone (Zen after the update) isn't offered, nor one
+/// left out of settings.json's `layouts` (personal build);
+/// `layout.switch {name}` still reaches both.
 pub(crate) fn layout_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(file("layouts"))
+    let names: Vec<String> = std::fs::read_dir(file("layouts"))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
         .filter(|n| missing_mods(n).is_empty())
         .collect();
+    offered_layouts(names, &settings::get().layouts)
+}
+
+/// `names` in menu order (main first), only the `chosen` ones when any of them is there.
+fn offered_layouts(mut names: Vec<String>, chosen: &[String]) -> Vec<String> {
+    if names.iter().any(|n| chosen.contains(n)) {
+        names.retain(|n| chosen.contains(n));
+    }
     names.sort_by_key(|n| (n != "main", n.clone()));
     names
 }
@@ -5115,6 +5124,17 @@ fn changed_asset_paths(home: &std::path::Path, changed: &[std::path::PathBuf]) -
 mod tests {
     use gpui::{div, point, px, size, Context, IntoElement, Render, TestAppContext, Window};
     use gpui::prelude::*;
+
+    #[test]
+    fn only_the_chosen_layouts_are_offered_main_first() {
+        let names = || ["win98", "brudr-verticale-2", "main", "terminals"].map(String::from).to_vec();
+        let all = super::offered_layouts(names(), &[]);
+        assert_eq!(all, ["main", "brudr-verticale-2", "terminals", "win98"]);
+        let chosen = ["brudr-verticale-2", "main", "gone"].map(String::from);
+        assert_eq!(super::offered_layouts(names(), &chosen), ["main", "brudr-verticale-2"]);
+        // None of the chosen is on disk: every layout, never an empty cycle.
+        assert_eq!(super::offered_layouts(names(), &["gone".into()]), all);
+    }
 
     #[test]
     fn going_back_into_a_split_column_takes_its_top_pane_whatever_the_fractions() {
