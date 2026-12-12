@@ -12,6 +12,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
+import {
+  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
+} from "./mods/spazi/scelte.js";
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const SPAZI = path.join(QUI, "mods", "spazi");
@@ -57,6 +60,55 @@ test("the system decides; only an unknown system falls back to the name", () => 
   assert.equal(aspetto(null, "vps"), null);
 });
 
+// ---- scelte.js
+
+test("the selector's icons and colors, all in the repository", () => {
+  assert.equal(ICONE.length, 16);
+  assert.equal(new Set(ICONE).size, ICONE.length);
+  for (const n of [...ICONE, "famiglia-claude", "famiglia-codex", "famiglia-pi", "famiglia-antigravity", "famiglia-agente"]) {
+    const f = path.join(QUI, percorsoIcona(n));
+    assert.ok(fs.existsSync(f), f);
+    assert.match(fs.readFileSync(f, "utf8"), /currentColor/, `${n}: tinted by text_color`);
+  }
+  for (const c of COLORI) assert.match(c, /^#[0-9a-f]{6}$/);
+});
+
+test("a space's icon: the chosen one, else the folder", () => {
+  assert.equal(iconaSpazio({ s1: "stella" }, "s1"), "mods/spazi/icone/stella.svg");
+  assert.equal(iconaSpazio({ s1: "nessuna" }, "s1"), "mods/spazi/icone/cartella.svg", "a name not in the set");
+  assert.equal(iconaSpazio(null, "s1"), "mods/spazi/icone/cartella.svg");
+});
+
+test("a tab's look: its agent's family colored by kind, else the chosen terminal icon", () => {
+  const claude = { key: "claude", name: "Claude Code", agent: true };
+  const riquadri = [
+    { pane: "p1", terminal: "t1", tab: "a", program: { key: "shell", name: "fish", agent: false }, focused: true },
+    { pane: "p2", terminal: "t2", tab: "a", program: claude },
+    { pane: "p3", terminal: "t3", tab: "b", program: { key: "shell", name: "fish", agent: false } },
+  ];
+  assert.equal(capofila(riquadri, "a").pane, "p2", "the agent speaks for its tab");
+  assert.equal(capofila(riquadri, "z"), null);
+  assert.equal(nomeScheda({ id: "a", name: "lavoro", named: true }, riquadri[1]), "lavoro");
+  assert.equal(nomeScheda({ id: "a", name: "2", named: false }, riquadri[1]), "Claude Code");
+  assert.equal(nomeScheda({ id: "b", name: "1", named: false }, riquadri[2]), "fish");
+  assert.equal(nomeScheda({ id: "c", name: "1", named: false }, null), "Terminal");
+  assert.deepEqual(aspettoScheda({ id: "a", name: "2" }, riquadri, {}, { t2: "#ff8c1a" }),
+    { icona: "mods/spazi/icone/famiglia-claude.svg", colore: "#ff8c1a", agente: "t2", nome: "Claude Code" });
+  assert.deepEqual(aspettoScheda({ id: "a", name: "2" }, riquadri, {}, null).colore, null, "a plain session: the normal color");
+  assert.deepEqual(aspettoScheda({ id: "b", name: "1" }, riquadri, { b: { icona: "fulmine", colore: "#3fb27f" } }, {}),
+    { icona: "mods/spazi/icone/fulmine.svg", colore: "#3fb27f", agente: null, nome: "fish" });
+  assert.equal(aspettoScheda({ id: "b", name: "1" }, riquadri, { b: { icona: "x", colore: "rosso" } }, {}).icona, "mods/spazi/icone/terminale.svg");
+});
+
+test("a choice updates the shared values; gone entries are dropped", () => {
+  assert.deepEqual(conIcona({ s1: "stella" }, "s2", "foglia"), { s1: "stella", s2: "foglia" });
+  assert.deepEqual(conIcona({ s1: "stella" }, "s2", "nessuna"), { s1: "stella" });
+  assert.deepEqual(conScelta({ a: { icona: "stella" } }, "a", { colore: "#3fb27f" }), { a: { icona: "stella", colore: "#3fb27f" } });
+  assert.deepEqual(conScelta(null, "b", { icona: "foglia" }), { b: { icona: "foglia" } });
+  assert.deepEqual(soloPresenti({ a: 1, b: 2 }, new Set(["a"])), { valori: { a: 1 }, tolti: true });
+  assert.deepEqual(soloPresenti({ a: 1 }, new Set(["a"])), { valori: { a: 1 }, tolti: false });
+});
+
 // ---- the mod, against a fake brudr
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "test-spazi-"));
@@ -79,7 +131,7 @@ export const image = (p) => globalThis.ELEMENTO("image", p);`);
 pacchetto("gpui-base", `
 export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");`);
-const NOMI = ["spaces", "machines", "panes", "run", "openOverlay", "exec", "hc", "theme", "shared", "setShared", "watchFolder",
+const NOMI = ["spaces", "machines", "panes", "run", "openOverlay", "closeOverlay", "props", "exec", "hc", "theme", "shared", "setShared", "watchFolder",
   "window", "layout", "readTextFile"];
 pacchetto("herdr", NOMI.map((n) => `export const ${n} = (...a) => globalThis.FINTO.${n}(...a);`).join("\n"));
 globalThis.localStorage = { mem: new Map(), getItem(k) { return this.mem.get(k) ?? null; }, setItem(k, v) { this.mem.set(k, String(v)); }, removeItem(k) { this.mem.delete(k); } };
@@ -95,6 +147,13 @@ globalThis.ELEMENTO = (tipo, arg = null) => {
       if (k === "children") return (cs) => (t.figli.push(...cs), p);
       if (k === "when") return (c, f) => (c ? f(p) : p);
       if (k === "hover") return (f) => (f(globalThis.ELEMENTO("stile")), t.chiamate.push(["hover"]), p);
+      if (k === "tooltip") return (x) => {
+        if (typeof x !== "string") throw new Error(`tooltip(${x}) on ${t.id}`);
+        t.chiamate.push(["tooltip", x]);
+        return p;
+      };
+      if (k === "on_click") return (f) => ((t.click = f), t.chiamate.push(["on_click"]), p);
+      if (k === "on_mouse_down") return (b, f) => (((t.giu ??= {})[b] = f), t.chiamate.push(["on_mouse_down", b]), p);
       return (...a) => (t.chiamate.push([k, ...a.map((x) => (typeof x === "function" ? "f" : x?._e ? "el" : x))]), p);
     },
   });
@@ -115,21 +174,43 @@ const chiamata = (e, nome) => e?.chiamate.find((c) => c[0] === nome)?.slice(1) ?
 const figli = (e) => e.figli.map(el).filter((f) => f && typeof f === "object");
 // The header's icon: its first image or svg child; its name: the div holding the machine's name.
 const icona = (testa) => figli(testa).find((f) => f.tipo === "image" || f.tipo === "svg");
-const nome = (testa, testo) => figli(testa).find((f) => f.tipo === "div" && f.figli.includes(testo));
+function nome(testa, testo) {
+  for (const f of figli(testa)) {
+    if (f.tipo === "div" && f.figli.includes(testo)) return f;
+    const r = f.tipo === "h_flex" ? nome(f, testo) : null;
+    if (r) return r;
+  }
+  return null;
+}
+const ids = (x) => {
+  const e = el(x);
+  return e && typeof e === "object" ? [e.id, ...e.figli.flatMap(ids)].filter(Boolean) : [];
+};
+const testi = (x) => {
+  const e = el(x);
+  return e && typeof e === "object" ? e.figli.flatMap((f) => (typeof f === "string" ? [f] : testi(f))) : [];
+};
+const svgs = (x) => {
+  const e = el(x);
+  return e && typeof e === "object" ? [...(e.tipo === "svg" ? [e] : []), ...e.figli.flatMap(svgs)] : [];
+};
 
 const OMARCHY = 'NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n';
 class Finto {
   constructor(d) {
-    Object.assign(this, { piattaforma: "linux", locale: OMARCHY, remote: {}, collegate: [], esecuzioni: [], letture: [], sidebar: 268 }, d);
+    Object.assign(this, { piattaforma: "linux", locale: OMARCHY, remote: {}, collegate: [], esecuzioni: [], letture: [], sidebar: 268,
+      schede: [], riquadri: [], condivisi: new Map(), comandi: [], overlay: [], chiusi: [], proprieta: null, host: null }, d);
   }
   spaces() {
-    return [{ id: "s1", name: "casa", active: true, machine: null, tabs: [] },
+    return [{ id: "s1", name: "casa", active: true, machine: null, tabs: this.schede },
       ...this.collegate.map((m, i) => ({ id: `${m}/s${i}`, name: `su ${m}`, active: false, machine: m, tabs: [] }))];
   }
   machines() { return this.collegate.map((name) => ({ name, layout: "ready" })); }
-  panes() { return []; }
-  run() { return null; }
-  openOverlay() { return "ov"; }
+  panes() { return structuredClone(this.riquadri); }
+  run(n, a = {}) { this.comandi.push([n, a]); return null; }
+  openOverlay(o) { this.overlay.push(o); return "ov"; }
+  closeOverlay(id) { this.chiusi.push(id); return null; }
+  props() { return this.proprieta; }
   async hc(args) {
     if (args.join(" ") !== "machine ls --json") return { code: 1, stdout: "", stderr: "" };
     const machines = [...this.collegate.map((name) => ({ name, state: "connected", target: name })), ...(this.via ?? [])];
@@ -137,6 +218,7 @@ class Finto {
   }
   async exec(cmd, args, opts = {}) {
     this.esecuzioni.push([cmd, args, opts.on ?? null]);
+    if (cmd === "uname" && args[0] === "-n" && !opts.on && this.host) return { code: 0, stdout: `${this.host}\n`, stderr: "" };
     if (cmd === "uname" && args[0] === "-s") {
       const r = this.remote[opts.on];
       if (!r) throw new Error("unreachable");
@@ -150,8 +232,8 @@ class Finto {
     return opts.on ? this.remote[opts.on]?.osRelease ?? null : this.locale;
   }
   theme() { return new Proxy({}, { get: (_t, k) => String(k) }); }
-  shared() { return null; }
-  setShared() { return null; }
+  shared(k) { return this.condivisi.get(k) ?? null; }
+  setShared(k, v) { this.condivisi.set(k, v); return null; }
   watchFolder() { return new Promise(() => {}); }
   window() { return { platform: this.piattaforma, active: true }; }
   layout() { return { id: "root", type: "row", children: [{ id: "sidebar", type: "column", size: { px: this.sidebar }, children: [] }] }; }
@@ -196,7 +278,7 @@ test("spazi on Omarchy with a Mac connected: both headers with their logo and co
   assert.deepEqual(chiamata(icona(mac), "w"), [13]);
   assert.deepEqual(chiamata(nome(mac, "mac-mini"), "text_color"), [MACCHINE.mac.colore]);
   assert.ok(finto.esecuzioni.some(([c, a, on]) => c === "uname" && a[0] === "-s" && on === "mac-mini"), "the Mac is asked its system");
-  assert.ok(!finto.esecuzioni.some(([c, , on]) => c === "uname" && on === null), "this computer's from window().platform");
+  assert.ok(!finto.esecuzioni.some(([c, a, on]) => c === "uname" && a[0] === "-s" && on === null), "this computer's from window().platform");
   assert.deepEqual(finto.letture.filter(([p]) => p === "/etc/os-release"), [["/etc/os-release", null]], "os-release only on Linux");
 });
 
@@ -238,15 +320,131 @@ test("spazi: on the narrow rail the logo stays, with the connection dot", async 
   assert.deepEqual([icona(cella).tipo, icona(cella).arg], ["image", MACCHINE.mac.logo]);
 });
 
-test("spazi differs from the shipped spaces mod only in the machine logo and color", () => {
-  const spedita = fs.readFileSync(path.join(QUI, "..", "..", "defaults", "mods", "spaces", "main.js"), "utf8").split("\n");
-  const copia = fs.readFileSync(path.join(SPAZI, "main.js"), "utf8").split("\n");
-  const solo = (a, b) => a.filter((r) => !b.includes(r));
-  const tolte = solo(spedita, copia);
-  assert.deepEqual(tolte.map((r) => r.trim().slice(0, 40)), [
-    'import { View, div, svg } from "gpui-kit',
-    "import { spaces, machines, panes, run, o",
-    "const icon = svg(`mods/workspace-chrome/",
-    ".when(!collapsed, el => el.child(div().f",
-  ]);
+test("spazi: this computer's header always, with its real name and the dot of the machine you work on", async () => {
+  const finto = new Finto({ host: "portatile.local" });
+  const { albero } = await avvia(finto);
+  const qui = cerca(albero, "machine-local");
+  assert.ok(nome(qui, "portatile"), "uname -n, without the domain");
+  assert.ok(cerca(qui, "machine-qui-local"), "the dot: the active space is here");
+  assert.equal(chiamata(cerca(qui, "machine-qui-local"), "tooltip")[0], "La macchina su cui lavori");
+  assert.deepEqual(finto.condivisi.get("spazi.macchine"), { "": { nome: "portatile", logo: MACCHINE.omarchy.logo, colore: MACCHINE.omarchy.colore } },
+    "for the sidebar's foot");
+});
+
+test("spazi: the dot follows the active space to another machine", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin" } } });
+  finto.spaces = function () {
+    return [{ id: "s1", name: "casa", active: false, machine: null, tabs: [] }, { id: "mac-mini/s0", name: "su mac", active: true, machine: "mac-mini", tabs: [] }];
+  };
+  const { albero } = await avvia(finto);
+  assert.ok(!cerca(albero, "machine-qui-local"));
+  assert.ok(cerca(albero, "machine-qui-mac-mini"));
+});
+
+// Tabs: an agent's (Claude, a worker), a plain terminal with a chosen icon and color.
+function conSchede(d = {}) {
+  return new Finto({
+    schede: [{ id: "a", name: "2", named: false, active: true }, { id: "b", name: "note", named: true, active: false, status: "blocked" }],
+    riquadri: [
+      { pane: "p1", terminal: "t1", tab: "a", program: { key: "claude", name: "Claude Code", agent: true } },
+      { pane: "p2", terminal: "t2", tab: "b", program: { key: "shell", name: "fish", agent: false } },
+    ],
+    ...d,
+  });
+}
+
+test("spazi: a space has an icon in its color, and its tabs under it", async () => {
+  const finto = conSchede();
+  finto.condivisi.set("space.colors", { s1: "#4f7be8" });
+  finto.condivisi.set("spazi.icone", { s1: "stella" });
+  finto.condivisi.set("spazi.schede", { b: { icona: "fulmine", colore: "#3fb27f" } });
+  finto.condivisi.set("agenti.colori", { t1: "#ff8c1a" });
+  const { albero } = await avvia(finto);
+  const tutti = ids(albero);
+  assert.deepEqual(tutti.filter((i) => /^(space-s|scheda-)/.test(i)), ["space-s1", "scheda-a", "scheda-b"], "the tabs right under their space");
+  const spazio = cerca(albero, "space-s1");
+  assert.deepEqual(svgs(spazio).map((x) => x.arg), ["mods/spazi/icone/stella.svg"], "an icon, not the initial");
+  assert.ok(!testi(spazio).includes("C"), "no initial");
+  const sfondi = (x) => {
+    const e = el(x);
+    return e && typeof e === "object" ? [...e.chiamate.filter((c) => c[0] === "bg").map((c) => c[1]), ...e.figli.flatMap(sfondi)] : [];
+  };
+  assert.ok(sfondi(spazio).includes("#4f7be8"), "the space's color");
+  const [a, b] = ["scheda-a", "scheda-b"].map((i) => cerca(albero, i));
+  assert.deepEqual(svgs(a).map((x) => [x.arg, chiamata(x, "text_color")[0]]), [["mods/spazi/icone/famiglia-claude.svg", "#ff8c1a"]]);
+  assert.deepEqual(svgs(b).map((x) => [x.arg, chiamata(x, "text_color")[0]]), [["mods/spazi/icone/fulmine.svg", "#3fb27f"]]);
+  assert.deepEqual(testi(a), ["Claude Code"]);
+  assert.deepEqual(testi(b), ["note"]);
+  assert.deepEqual(chiamata(a, "bg"), ["raised"], "the tab shown");
+  assert.equal(chiamata(b, "bg"), null);
+  for (const icon of svgs(albero)) assert.ok(icon.chiamate.some((c) => c[0] === "flex_none"), `${icon.arg}: flex_none`);
+});
+
+test("spazi: a click on a tab shows it; right-click opens the agent's menu or the selector", async () => {
+  const finto = conSchede();
+  finto.spaces = function () {
+    return [{ id: "s1", name: "casa", active: false, machine: null, tabs: this.schede }, { id: "s2", name: "altro", active: true, machine: null, tabs: [] }];
+  };
+  const { albero } = await avvia(finto);
+  cerca(albero, "scheda-b").click();
+  assert.deepEqual(finto.comandi.filter(([n]) => n !== "space.move"), [["space.select", { id: "s1" }], ["tab.select", { id: "b" }]]);
+  cerca(albero, "scheda-a").giu.right();
+  assert.deepEqual(finto.overlay.at(-1), { mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: "t1", tab: "a" } } });
+  cerca(albero, "scheda-b").giu.right();
+  assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
+  cerca(albero, "space-s1").giu.right();
+  assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "spazio", id: "s1", nome: "casa" } });
+});
+
+test("spazi: the selector saves the icon and the color in shared values, and leads to the shipped menu", async () => {
+  const finto = conSchede();
+  globalThis.FINTO = finto;
+  finto.proprieta = { overlay: "ov7", selettore: { tipo: "spazio", id: "s1", nome: "casa" } };
+  const v = new Spazi();
+  v.init({}, contesto());
+  let m = v.render(contesto());
+  assert.deepEqual(ids(m).filter((i) => i.startsWith("icona-")).length, ICONE.length);
+  assert.deepEqual(ids(m).filter((i) => i.startsWith("colore-")).length, COLORI.length);
+  cerca(m, "icona-stella").click();
+  cerca(m, "colore-#3fb27f").click();
+  assert.deepEqual(finto.condivisi.get("spazi.icone"), { s1: "stella" });
+  assert.deepEqual(finto.condivisi.get("space.colors"), { s1: "#3fb27f" });
+  assert.deepEqual(finto.chiusi, ["ov7", "ov7"]);
+  cerca(m, "selettore-menu").click();
+  assert.deepEqual(finto.overlay.at(-1).props, { tab: "space", target: { id: "s1" } });
+  assert.equal(finto.overlay.at(-1).mod, "menu");
+  // A terminal without an agent.
+  finto.proprieta = { overlay: "ov8", selettore: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
+  m = v.render(contesto());
+  cerca(m, "icona-fulmine").click();
+  cerca(m, "colore-#e5484d").click();
+  assert.deepEqual(finto.condivisi.get("spazi.schede"), { b: { icona: "fulmine", colore: "#e5484d" } });
+  cerca(m, "selettore-menu").click();
+  assert.deepEqual(finto.overlay.at(-1).props, { tab: "tab", target: { id: "b", space: "s1" } });
+});
+
+test("spazi: choices of spaces and tabs that are gone are dropped; another machine's stay", async () => {
+  const finto = conSchede();
+  finto.condivisi.set("spazi.icone", { s1: "stella", s9: "foglia", "vps/s1": "libro" });
+  finto.condivisi.set("spazi.schede", { b: { icona: "fulmine" }, z: { icona: "foglia" } });
+  await avvia(finto);
+  assert.deepEqual(finto.condivisi.get("spazi.icone"), { s1: "stella", "vps/s1": "libro" });
+  assert.deepEqual(finto.condivisi.get("spazi.schede"), { b: { icona: "fulmine" } });
+});
+
+test("spazi: the header's arrow narrows the sidebar; on the rail only icons, names in tooltips", async () => {
+  const finto = conSchede();
+  let { albero } = await avvia(finto);
+  assert.equal(chiamata(cerca(albero, "sidebar-stringi"), "tooltip")[0], "Stringi la barra");
+  cerca(albero, "sidebar-stringi").click();
+  assert.deepEqual(finto.comandi.at(-1), ["layout.resize", { id: "sidebar", px: 44 }]);
+  finto.sidebar = 44;
+  ({ albero } = await avvia(finto));
+  assert.equal(chiamata(cerca(albero, "sidebar-stringi"), "tooltip")[0], "Allarga la barra");
+  for (const id of ["space-s1", "scheda-a", "scheda-b"]) {
+    const e = cerca(albero, id);
+    assert.deepEqual(testi(e).filter((x) => x.length > 1), [], `${id}: no names on the rail`);
+    assert.ok(chiamata(e, "tooltip"), `${id}: its name in a tooltip`);
+  }
+  assert.equal(chiamata(cerca(albero, "scheda-a"), "tooltip")[0], "Claude Code");
 });

@@ -1,0 +1,90 @@
+// scelte.js: the icons and colors of spaces and tabs in the Spaces list, and the tabs nested under
+// each space. Plain module, no herdr import (the tests run it in node).
+//
+// A space shows an icon (not its initial) in its color; a tab shows the icon of its agent's family
+// (Claude, Codex, Pi, Antigravity: generic shapes, no brand logos) in its session kind's color, or
+// a terminal icon. Spaces and tabs without an agent take an icon and a color from the selector
+// (right-click), kept in shared state:
+// - spazi.icone: { [space id]: icon name };
+// - space.colors: { [space id]: color } (the shipped key every space avatar reads; a hex from the
+//   selector, or a theme name given by the mod as before);
+// - spazi.schede: { [tab id]: { icona?, colore? } }, for tabs without an agent.
+// The session kinds' colors come from the agenti mod (shared agenti.colori: { [address]: color }).
+
+export const CARTELLA_ICONE = "mods/spazi/icone";
+export const percorsoIcona = (nome) => `${CARTELLA_ICONE}/${nome}.svg`;
+
+// The selector's icons, in its order.
+export const ICONE = ["cartella", "scatola", "bussola", "persona", "terminale", "fulmine", "foglia", "stella",
+  "bandiera", "codice", "casa", "libro", "cuore", "globo", "ingranaggio", "fiamma"];
+// The selector's colors: strong on dark and light alike.
+export const COLORI = ["#e5484d", "#e9873a", "#e0b341", "#3fb27f", "#22a99a", "#4f7be8", "#9b6cf0", "#d9649a", "#8b8d98"];
+
+export const ICONA_SPAZIO = "cartella", ICONA_TERMINALE = "terminale";
+export const CHIAVE_ICONE = "spazi.icone", CHIAVE_SCHEDE = "spazi.schede", CHIAVE_COLORI_TIPO = "agenti.colori";
+
+const valida = (nome) => ICONE.includes(nome);
+const colore = (c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
+
+// The agent families with an icon of their own; any other agent gets the generic one.
+export const FAMIGLIE = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+export const famiglia = (programma) => (programma?.key && FAMIGLIE[programma.key] ? programma.key : "agente");
+export const iconaFamiglia = (programma) => percorsoIcona(`famiglia-${famiglia(programma)}`);
+
+// A space's icon path.
+export function iconaSpazio(icone, id) {
+  const n = icone?.[id];
+  return percorsoIcona(valida(n) ? n : ICONA_SPAZIO);
+}
+
+// The pane that speaks for a tab: its first agent, else its focused pane, else its first.
+export function capofila(riquadri, tab) {
+  const miei = (riquadri ?? []).filter((p) => p.tab === tab);
+  return miei.find((p) => p.program?.agent) ?? miei.find((p) => p.focused) ?? miei[0] ?? null;
+}
+
+// A tab's name: the one someone gave it, else what runs in it.
+export function nomeScheda(tab, capo) {
+  if (tab?.named && tab.name) return tab.name;
+  return capo?.program?.agent ? capo.program.name : capo?.program?.name || (tab?.name && !/^\d+$/.test(tab.name) ? tab.name : "Terminal");
+}
+
+/**
+ * How a tab looks in the list: { icona (svg path), colore (or null: the caller's normal color),
+ * agente (the lead agent's address, or null), nome }.
+ * schede: shared spazi.schede; coloriTipo: shared agenti.colori.
+ */
+export function aspettoScheda(tab, riquadri, schede, coloriTipo) {
+  const capo = capofila(riquadri, tab.id);
+  const nome = nomeScheda(tab, capo);
+  if (capo?.program?.agent && capo.terminal) {
+    const c = coloriTipo?.[capo.terminal];
+    return { icona: iconaFamiglia(capo.program), colore: colore(c) ? c : null, agente: capo.terminal, nome };
+  }
+  const scelta = schede?.[tab.id] ?? {};
+  return { icona: percorsoIcona(valida(scelta.icona) ? scelta.icona : ICONA_TERMINALE), colore: colore(scelta.colore) ? scelta.colore : null, agente: null, nome };
+}
+
+// The shared value after a choice in the selector. tipo: "spazio" or "scheda".
+export function conIcona(valori, id, nome) {
+  if (!valida(nome)) return valori ?? {};
+  return { ...(valori ?? {}), [id]: nome };
+}
+export function conScelta(schede, id, cambio) {
+  const prima = schede?.[id] ?? {};
+  const dopo = { ...prima };
+  if (valida(cambio.icona)) dopo.icona = cambio.icona;
+  if (colore(cambio.colore)) dopo.colore = cambio.colore;
+  return { ...(schede ?? {}), [id]: dopo };
+}
+
+// Entries of tabs and spaces that are gone, dropped (the shared values stay small).
+export function soloPresenti(valori, ids) {
+  const out = {};
+  let tolti = false;
+  for (const [k, v] of Object.entries(valori ?? {})) {
+    if (ids.has(k)) out[k] = v;
+    else tolti = true;
+  }
+  return { valori: out, tolti };
+}
