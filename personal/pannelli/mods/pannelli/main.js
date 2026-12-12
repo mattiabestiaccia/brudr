@@ -102,7 +102,8 @@ export default class Pannelli extends View {
     this.daMostrare = null; // a clicked panel whose block is being put back
     this.visti = null; // every child seen in the stack
     this.cartellaHunk = null;
-    this.seguendo = null;
+    this.seguendo = null; // the folder being written, after the writes before it
+    this.scrittura = Promise.resolve();
     // The purple dot (nuove.js)
     this.viste = {}; this.teste = {}; this.revisioni = []; this.nuove = null; // null: not computed yet
     this.perMacchina = new Map(); // "" (here) or machine -> its last list
@@ -378,17 +379,26 @@ export default class Pannelli extends View {
     cx.timer.after(150, () => run("layout.show", { id: "panel" }));
   }
 
-  async scriviCartella(p, dir) {
-    const cartelle = `${appHome()}/data/pannelli`, file = `${cartelle}/${p.tipo}.dir`;
-    if (this.cartellaHunk === dir) return;
-    try {
-      await exec("mkdir", ["-p", cartelle]);
-      const prima = await readTextFile(file);
-      if (prima !== dir) await writeTextFile(file, dir, prima);
-      this.cartellaHunk = dir;
-    } catch (e) {
-      this.errori[p.tipo] = String(e).slice(0, 200);
-    }
+  // One write at a time: each waits for the one asked before it, and the same folder asked again
+  // while waiting joins it.
+  scriviCartella(p, dir) {
+    if (dir === this.seguendo) return this.scrittura;
+    this.seguendo = dir;
+    this.scrittura = this.scrittura.then(async () => {
+      const cartelle = `${appHome()}/data/pannelli`, file = `${cartelle}/${p.tipo}.dir`;
+      try {
+        if (this.cartellaHunk !== dir) {
+          await exec("mkdir", ["-p", cartelle]);
+          const prima = await readTextFile(file);
+          if (prima !== dir) await writeTextFile(file, dir, prima);
+          this.cartellaHunk = dir;
+        }
+      } catch (e) {
+        this.errori[p.tipo] = String(e).slice(0, 200);
+      }
+      if (this.seguendo === dir) this.seguendo = null;
+    });
+    return this.scrittura;
   }
 
   // Puts back the blocks of `mancanti` that brudr dropped (see blocchi.js):
@@ -485,14 +495,7 @@ export default class Pannelli extends View {
     const tendina = this.tendinaAttiva() ? this.tendinaAperta() : null;
     if (tendina?.p.segue) {
       const dir = cartella();
-      if (dir && dir !== this.cartellaHunk && !this.seguendo) {
-        this.seguendo = dir;
-        cx.spawn(async (cx) => {
-          await this.scriviCartella(tendina.p, dir);
-          this.seguendo = null;
-          cx.notify();
-        });
-      }
+      if (dir && dir !== this.cartellaHunk && dir !== this.seguendo) cx.spawn(async () => { await this.scriviCartella(tendina.p, dir); });
     }
     return stato;
   }

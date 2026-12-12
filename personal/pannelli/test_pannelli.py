@@ -1091,6 +1091,37 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "agenti", "stato-icone", "spazi"}, True)
         self.assertLess(mods.start(), testo.index('"$here/crea-layout"'), "mods before layouts")
 
+    def test_installa_aggiunge_i_tasti_dei_pannelli_che_mancano(self):
+        """An existing keys.json gets the missing panel keys; the person's own bindings stay as they are."""
+        d = tempfile.mkdtemp(prefix="pannelli-tasti-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        os.makedirs(app)
+        propri = {
+            "global": {"ctrl-alt-shift-p": "app.palette", "ctrl-shift-t": "tab.new", "ctrl-x": "space.new"},
+            "terminal": {"ctrl-shift-c": "terminal.copy"},
+        }
+        keys = os.path.join(app, "keys.json")
+        with open(keys, "w", encoding="utf-8") as f:
+            json.dump(propri, f, indent=2)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        dopo = json.load(open(keys, encoding="utf-8"))
+        self.assertEqual(dopo["global"]["ctrl-alt-shift-o"], "pannelli.posizione")
+        self.assertEqual(dopo["global"]["ctrl-alt-c"], "pannelli.scheda-terminale")
+        self.assertEqual(dopo["global"]["ctrl-alt-shift-p"], "app.palette", "a combination already bound keeps its action")
+        self.assertEqual(dopo["global"]["ctrl-shift-t"], "tab.new", "a combination already bound keeps its action")
+        self.assertEqual(dopo["global"]["ctrl-x"], "space.new")
+        self.assertEqual(dopo["terminal"], propri["terminal"])
+        self.assertNotIn("ctrl-alt-left", dopo["global"], "only the panels' keys are added")
+        testo = open(keys, encoding="utf-8").read()
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(keys, encoding="utf-8").read(), testo, "a second install changes nothing")
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):
         """The blocks the mod puts back are the ones crea-layout writes."""
