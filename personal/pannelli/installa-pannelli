@@ -99,7 +99,13 @@ python3 - "$here/keys.linux.json" "$app_home/keys.json" <<'PY'
 import json, sys
 fonte = json.load(open(sys.argv[1], encoding="utf-8"))
 path = sys.argv[2]
-data = json.load(open(path, encoding="utf-8"))
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except ValueError as e:
+    data = e
+if not isinstance(data, dict):
+    print(f"installa-pannelli: {path} is not a JSON object ({data}): panel keys not added, the file stays as it is", file=sys.stderr)
+    sys.exit(0)
 def comando(azione):
     return azione.get("command") if isinstance(azione, dict) else azione
 aggiunti = False

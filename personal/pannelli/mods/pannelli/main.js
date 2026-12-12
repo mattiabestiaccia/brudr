@@ -495,7 +495,7 @@ export default class Pannelli extends View {
     const tendina = this.tendinaAttiva() ? this.tendinaAperta() : null;
     if (tendina?.p.segue) {
       const dir = cartella();
-      if (dir && dir !== this.cartellaHunk && dir !== this.seguendo) cx.spawn(async () => { await this.scriviCartella(tendina.p, dir); });
+      if (dir && dir !== (this.seguendo ?? this.cartellaHunk)) cx.spawn(async () => { await this.scriviCartella(tendina.p, dir); });
     }
     return stato;
   }

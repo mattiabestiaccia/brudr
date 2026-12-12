@@ -22,7 +22,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { ICONE, COLORI, percorsoIcona, iconaSpazio, aspettoScheda, conIcona, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
+import { ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -335,7 +335,10 @@ export default class Spaces extends View {
     const scegli = (cambio) => {
       if (spazio) {
         if (cambio.icona) setShared(CHIAVE_ICONE, conIcona(shared(CHIAVE_ICONE), s.id, cambio.icona));
-        if (cambio.colore) setShared("space.colors", { ...(shared("space.colors") ?? {}), [s.id]: cambio.colore });
+        if (cambio.colore) {
+          setShared("space.colors", { ...(shared("space.colors") ?? {}), [s.id]: cambio.colore });
+          setShared(CHIAVE_COLORI, conColore(shared(CHIAVE_COLORI), s.id, cambio.colore));
+        }
       } else setShared(CHIAVE_SCHEDE, conScelta(shared(CHIAVE_SCHEDE), s.id, cambio));
       chiudi();
     };
@@ -523,8 +526,10 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  // A space's fill color, as every space avatar reads it (space.colors).
+  // A space's fill color: the selector's (spazi.colori), else as every space avatar reads it (space.colors).
   fill(w, t) {
+    const scelto = coloreSpazio(shared(CHIAVE_COLORI), w.id);
+    if (scelto) return scelto;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
@@ -653,7 +658,7 @@ export default class Spaces extends View {
   pota(sp) {
     const locali = (valori) => Object.fromEntries(Object.entries(valori ?? {}).filter(([k]) => !k.includes("/")));
     const spazi = new Set(sp.map((p) => p.id)), schede = new Set(sp.flatMap((p) => (p.tabs ?? []).map((c) => c.id)));
-    for (const [chiave, presenti] of [[CHIAVE_ICONE, spazi], [CHIAVE_SCHEDE, schede]]) {
+    for (const [chiave, presenti] of [[CHIAVE_ICONE, spazi], [CHIAVE_COLORI, spazi], [CHIAVE_SCHEDE, schede]]) {
       const tutti = shared(chiave) ?? {};
       const { tolti } = soloPresenti(locali(tutti), presenti);
       if (tolti) setShared(chiave, Object.fromEntries(Object.entries(tutti).filter(([k]) => k.includes("/") || presenti.has(k))));

@@ -8,6 +8,8 @@
 // - spazi.icone: { [space id]: icon name };
 // - space.colors: { [space id]: color } (the shipped key every space avatar reads; a hex from the
 //   selector, or a theme name given by the mod as before);
+// - spazi.colori: { [space id]: hex }, the selector's color again, read first: space.colors loses
+//   the spaces of a machine that is away, this key keeps them like spazi.icone;
 // - spazi.schede: { [tab id]: { icona?, colore? } }, for tabs without an agent.
 // The session kinds' colors come from the agenti mod (shared agenti.colori: { [address]: color }).
 
@@ -21,7 +23,7 @@ export const ICONE = ["cartella", "scatola", "bussola", "persona", "terminale", 
 export const COLORI = ["#e5484d", "#e9873a", "#e0b341", "#3fb27f", "#22a99a", "#4f7be8", "#9b6cf0", "#d9649a", "#8b8d98"];
 
 export const ICONA_SPAZIO = "cartella", ICONA_TERMINALE = "terminale";
-export const CHIAVE_ICONE = "spazi.icone", CHIAVE_SCHEDE = "spazi.schede", CHIAVE_COLORI_TIPO = "agenti.colori";
+export const CHIAVE_ICONE = "spazi.icone", CHIAVE_COLORI = "spazi.colori", CHIAVE_SCHEDE = "spazi.schede", CHIAVE_COLORI_TIPO = "agenti.colori";
 
 const valida = (nome) => ICONE.includes(nome);
 const colore = (c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
@@ -30,6 +32,12 @@ const colore = (c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
 export const FAMIGLIE = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
 export const famiglia = (programma) => (programma?.key && FAMIGLIE[programma.key] ? programma.key : "agente");
 export const iconaFamiglia = (programma) => percorsoIcona(`famiglia-${famiglia(programma)}`);
+
+// A space's color from the selector, or null.
+export function coloreSpazio(colori, id) {
+  const c = colori?.[id];
+  return colore(c) ? c : null;
+}
 
 // A space's icon path.
 export function iconaSpazio(icone, id) {
@@ -79,6 +87,10 @@ export function aspettoScheda(tab, riquadri, schede, coloriTipo) {
 export function conIcona(valori, id, nome) {
   if (!valida(nome)) return valori ?? {};
   return { ...(valori ?? {}), [id]: nome };
+}
+export function conColore(valori, id, c) {
+  if (!colore(c)) return valori ?? {};
+  return { ...(valori ?? {}), [id]: c };
 }
 export function conScelta(schede, id, cambio) {
   const prima = schede?.[id] ?? {};

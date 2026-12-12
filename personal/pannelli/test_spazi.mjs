@@ -380,6 +380,20 @@ test("spazi: a space has an icon in its color, and its tabs under it", async () 
   for (const icon of svgs(albero)) assert.ok(icon.chiamate.some((c) => c[0] === "flex_none"), `${icon.arg}: flex_none`);
 });
 
+test("spazi: a space keeps the color chosen in the selector when space.colors gave it another", async () => {
+  const finto = conSchede();
+  finto.condivisi.set("space.colors", { s1: "ansi3" });
+  finto.condivisi.set("spazi.colori", { s1: "#e5484d" });
+  const { albero } = await avvia(finto);
+  const sfondi = (x) => {
+    const e = el(x);
+    return e && typeof e === "object" ? [...e.chiamate.filter((c) => c[0] === "bg").map((c) => c[1]), ...e.figli.flatMap(sfondi)] : [];
+  };
+  const spazio = sfondi(cerca(albero, "space-s1"));
+  assert.ok(spazio.includes("#e5484d"), "the chosen color");
+  assert.ok(!spazio.includes("ansi3"), "not the palette's");
+});
+
 test("spazi: a click on a tab shows it; right-click opens the agent's menu or the selector", async () => {
   const finto = conSchede();
   finto.spaces = function () {
@@ -409,6 +423,7 @@ test("spazi: the selector saves the icon and the color in shared values, and lea
   cerca(m, "colore-#3fb27f").click();
   assert.deepEqual(finto.condivisi.get("spazi.icone"), { s1: "stella" });
   assert.deepEqual(finto.condivisi.get("space.colors"), { s1: "#3fb27f" });
+  assert.deepEqual(finto.condivisi.get("spazi.colori"), { s1: "#3fb27f" }, "kept by spazi too, for a machine that goes away");
   assert.deepEqual(finto.chiusi, ["ov7", "ov7"]);
   cerca(m, "selettore-menu").click();
   assert.deepEqual(finto.overlay.at(-1).props, { tab: "space", target: { id: "s1" } });
@@ -427,8 +442,12 @@ test("spazi: choices of spaces and tabs that are gone are dropped; another machi
   const finto = conSchede();
   finto.condivisi.set("spazi.icone", { s1: "stella", s9: "foglia", "vps/s1": "libro" });
   finto.condivisi.set("spazi.schede", { b: { icona: "fulmine" }, z: { icona: "foglia" } });
+  finto.condivisi.set("spazi.colori", { s1: "#e5484d", s9: "#3fb27f", "vps/s1": "#4f7be8" });
+  finto.condivisi.set("space.colors", { s1: "#e5484d", s9: "#3fb27f", "vps/s1": "#4f7be8" });
   await avvia(finto);
   assert.deepEqual(finto.condivisi.get("spazi.icone"), { s1: "stella", "vps/s1": "libro" });
+  assert.deepEqual(finto.condivisi.get("spazi.colori"), { s1: "#e5484d", "vps/s1": "#4f7be8" }, "an absent machine's color stays");
+  assert.equal(finto.condivisi.get("space.colors")["vps/s1"], undefined, "the shipped key drops it");
   assert.deepEqual(finto.condivisi.get("spazi.schede"), { b: { icona: "fulmine" } });
 });
 
