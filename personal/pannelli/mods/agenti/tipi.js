@@ -252,16 +252,34 @@ export function classifica(terminali, ambienti, schede, casa, meta = new Map()) 
 
 // A kind's color: saturated colors of their own (no theme has an orange, and its ANSI colors can be
 // pale), a lighter one on a dark theme and a deeper one on a light theme, so they read on the
-// transparent background either way. Scout light blue and ship orange as firstmate colors them,
-// meta red; first mate violet and lounge green apart from those. null: the normal color.
+// transparent background either way. Mattia's decision of 12 December 2026: meta red, first mate
+// violet, worker orange (ship and scout alike), a plain session grey (the caller's dim color);
+// lounge green, apart from those, waits for a sign. null: the plain session's color.
 export const COLORI = {
   firstmate: ["#c77dff", "#7b2cbf"], // violet
   ship: ["#ff8c1a", "#d9480f"], // orange
-  scout: ["#3ec5ff", "#0077b6"], // light blue
+  scout: ["#ff8c1a", "#d9480f"], // orange: a worker like ship
   meta: ["#ff4d4d", "#c9184a"], // red
   lounge: ["#40d97a", "#0f8a2f"], // green
 };
 export function coloreTipo(_tema, tipo, scuro = true) {
   const c = COLORI[tipo];
   return c ? c[scuro ? 0 : 1] : null;
+}
+
+// A kind as the tooltip says it.
+export const ETICHETTE = { firstmate: "first mate", ship: "worker ship", scout: "worker scout", meta: "meta", lounge: "lounge" };
+export const etichettaTipo = (tipo) => ETICHETTE[tipo] ?? "sessione classica";
+
+// The icon of an agent's family (Claude, Codex, Pi, Antigravity: generic shapes, no brand logos,
+// in the spazi mod's icon folder, which draws the same on the tabs); any other agent: a generic one.
+export const FAMIGLIE = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+export const famiglia = (programma) => (programma?.key && FAMIGLIE[programma.key] ? programma.key : "agente");
+export const iconaFamiglia = (programma) => `mods/spazi/icone/famiglia-${famiglia(programma)}.svg`;
+export const nomeFamiglia = (programma) => FAMIGLIE[famiglia(programma)] ?? programma?.name ?? "Agente";
+
+// The last `n` lines of a terminal's text (hc read), without the empty ones at the end.
+export function ultimeRighe(testo, n) {
+  const righe = String(testo ?? "").replace(/\s+$/, "").split("\n");
+  return righe.slice(-n).join("\n");
 }
