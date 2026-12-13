@@ -408,7 +408,8 @@ class ConFinti(unittest.TestCase):
         self.manda(p, op="show", id="browser", url="https://example.org/", rect=[0, 0, 300, 400], window=[1200, 800])
         self.assertTrue(attendi(lambda: (self.finestra("0xc1") or {}).get("floating")), "placed over the block")
         # Mattia closes Chromium's window with its own x: the window leaves Hyprland's clients.
-        self.scrivi_clients([c for c in self.clients() if c["address"] != "0xc1"])
+        with self.clients_bloccati() as c:
+            c[:] = [x for x in c if x["address"] != "0xc1"]
         self.assertTrue(attendi(lambda: self.log("brudr.log")), p.stderr.read() if p.poll() is not None else "")
         self.assertEqual([json.loads(r) for r in self.log("brudr.log")], [["do", "layout.hide", '{"id": "panel"}']])
         # brudr hides the block; the next show opens a new window, and the panel stays.
@@ -426,7 +427,8 @@ class ConFinti(unittest.TestCase):
         self.assertTrue(attendi(lambda: (self.finestra("0xc1") or {}).get("floating")), "placed over the block")
         self.manda(p, op="hide", id="browser")
         self.assertTrue(attendi(lambda: self.finestra("0xc1")["workspace"]["name"] == "special:brudr-web"))
-        self.scrivi_clients([c for c in self.clients() if c["address"] != "0xc1"])
+        with self.clients_bloccati() as c:
+            c[:] = [x for x in c if x["address"] != "0xc1"]
         time.sleep(2.5)
         self.assertEqual(self.log("brudr.log"), [], "another panel is shown: brudr's panel stays as it is")
         p.stdin.close()

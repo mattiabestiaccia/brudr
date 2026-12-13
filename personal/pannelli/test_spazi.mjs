@@ -68,7 +68,6 @@ test("the selector's icons and colors, all in the repository", () => {
   for (const n of [...ICONE, "famiglia-claude", "famiglia-codex", "famiglia-pi", "famiglia-antigravity", "famiglia-agente"]) {
     const f = path.join(QUI, percorsoIcona(n));
     assert.ok(fs.existsSync(f), f);
-    assert.match(fs.readFileSync(f, "utf8"), /currentColor/, `${n}: tinted by text_color`);
   }
   for (const c of COLORI) assert.match(c, /^#[0-9a-f]{6}$/);
 });

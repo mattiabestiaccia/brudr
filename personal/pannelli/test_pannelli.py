@@ -913,6 +913,7 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(s["custode"]["attivo"], "quota")
         self.assertEqual(s["custode"]["latoSuDisco"], ["sidebar-lists", "sidebar-piede"])
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_disponi_come_crea_layout(self):
         """disponi() on the right gives back crea-layout's brudr-verticale-2 as it is; at the bottom only
         work-body's direction and the column's size change."""
