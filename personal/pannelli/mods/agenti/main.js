@@ -7,7 +7,8 @@
 // - each row shows only an icon and a name (12 December 2026): the icon says the agent's family
 //   (Claude, Codex, Pi, Antigravity: generic shapes), its color the session's kind (meta red, first
 //   mate violet, worker orange, a plain session grey: tipi.js COLORI); the terminal's code, the
-//   machine, since when and the state are in the tooltip;
+//   machine, since when and the state are in the tooltip; a dot at the row's right says the state at a
+//   glance (pallino: waiting for you, finished, working; on the rail in the icon's corner);
 // - right-click on a row: the agent's menu (a popup of this mod, props.menuAgente): go to its
 //   terminal, rename, copy its last lines, open its folder, pin, close the session (asks first);
 // - the kinds' colors go to the spazi mod (shared agenti.colori), which colors the tabs the same;
@@ -341,6 +342,7 @@ export default class Agents extends View {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const on = k.address === shown;
+    const dot = this.pallino(t, st, k.address);
     const nome = this.info?.nomi.get(k.address) || k.name || k.template || k.program?.name || k.address;
     return h_flex()
       .id(`sub-${k.address}`)
@@ -361,7 +363,23 @@ export default class Agents extends View {
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .child(div().mr(8).child(this.icona(t, k.program, k.address, 14)))
-      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(nome));
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(nome))
+      .when(Boolean(dot), (el) => el.child(dot));
+  }
+
+  // The state at a glance (M86-S31, 13 December 2026): a dot at the right of the row, or in the
+  // corner of the icon on the rail. Waiting for you: the blocked color; finished: the done color;
+  // working: Herdr's spinner (mods have no pulse, and a timer would redraw the whole list);
+  // idle: nothing. Since when is in the tooltip. `id`: the agent's address.
+  pallino(t, status, id, rail = false) {
+    const s = status === "error" ? "blocked" : status;
+    if (s === "working") {
+      const spin = svg("mods/workspace-chrome/spinner.svg").id(`stato-${id}`).size(rail ? 9 : 11).flex_none().text_color(t.working).spin(900);
+      return rail ? div().absolute().right(-4).top(-3).rounded_full().bg(t.chrome).child(spin) : spin;
+    }
+    if (s !== "blocked" && s !== "done") return null;
+    const dot = div().id(`stato-${id}`).flex_none().rounded_full().bg(t[s] ?? t.dim);
+    return rail ? dot.absolute().right(-3).top(-2).size(7).border_1().border_color(t.chrome) : dot.size(7).mx(2);
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
@@ -458,6 +476,7 @@ export default class Agents extends View {
           cx.notify();
         }))
         .child(this.icona(t, a.program, a.address, collapsed ? 16 : 15));
+      const dot = this.pallino(t, a.status, a.address, collapsed);
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -471,7 +490,7 @@ export default class Agents extends View {
           .tooltip(tip)
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .on_mouse_down("right", () => this.menu(a))
-          .child(pic);
+          .child(div().relative().flex_none().child(pic).when(Boolean(dot), (el) => el.child(dot)));
       }
       return h_flex()
         .id(`ag-${a.address}`)
@@ -488,7 +507,8 @@ export default class Agents extends View {
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.menu(a))
         .child(pic)
-        .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name));
+        .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+        .when(Boolean(dot), (el) => el.child(dot));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a

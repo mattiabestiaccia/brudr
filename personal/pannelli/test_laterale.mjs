@@ -484,6 +484,32 @@ test("agenti: workers under their first mate, an icon colored by kind and a name
   assert.deepEqual(b.ordine, ["t1", "t4", "t5", "vps/t7"]);
 });
 
+// The state dot (M86-S31): working is Herdr's spinner, waiting for you and finished a dot in
+// the theme's blocked and done colors, idle nothing; on the rail it sits in the icon's corner.
+test("agenti: a state dot on each row, in the icon's corner on the rail", async () => {
+  for (const rail of [false, true]) {
+    const b = brudrAgenti();
+    if (rail) b.sidebar = 44;
+    b.agenti.find((a) => a.address === "t5").status = "done";
+    globalThis.FINTO = b;
+    b.condivisi.set("agenti.sort", "grouped");
+    const v = new Agenti();
+    const cx = contesto();
+    v.init(null, cx);
+    const albero = await disegna(v, cx);
+    const pallino = (riga) => cerca(cerca(albero, riga), `stato-${riga.replace(/^(ag|sub)-/, "")}`);
+    const lavoro = pallino("ag-t1");
+    assert.equal(lavoro.tipo, "svg", `${rail}: working is a spinner`);
+    assert.equal(lavoro.arg, "mods/workspace-chrome/spinner.svg");
+    assert.deepEqual(chiamata(lavoro, "spin"), [900]);
+    assert.deepEqual(chiamata(pallino(rail ? "ag-t3" : "sub-t3"), "bg"), ["blocked"], `${rail}: waiting for you`);
+    assert.deepEqual(chiamata(pallino("ag-t5"), "bg"), ["done"], `${rail}: finished`);
+    assert.equal(pallino("ag-t4"), null, `${rail}: idle has no dot`);
+    assert.equal(pallino("ag-vps/t7"), null);
+    assert.equal(chiamata(pallino("ag-t5"), "absolute") !== null, rail, "absolute only on the rail, in the icon's corner");
+  }
+});
+
 test("agenti: folding the first mate hides its workers", async () => {
   const b = brudrAgenti();
   globalThis.FINTO = b;
