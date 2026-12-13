@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
 import {
-  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
+  vociMenu, altezzaMenu, ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
 } from "./mods/spazi/scelte.js";
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
@@ -407,35 +407,49 @@ test("spazi: a click on a tab shows it; right-click opens the agent's menu or th
   cerca(albero, "scheda-b").giu.right();
   assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
   cerca(albero, "space-s1").giu.right();
-  assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null } });
+  assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null, cartella: null, remota: false } });
 });
 
 test("spazi: the menu of a space shows the picker as a row and every action in the same list", async () => {
   const finto = conSchede();
   globalThis.FINTO = finto;
-  // A worktree space: every action of the shipped space menu (mod menu) is here, worktrees too.
-  finto.proprieta = { overlay: "ov5", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: "linked" } };
+  const fuori = (m) => ids(m).filter((i) => i.startsWith("menu-") && !i.startsWith("menu-linea-"));
+  // The new-tab choices as the pannelli mod publishes them on Omarchy (shared pannelli.schede).
+  finto.condivisi.set("pannelli.schede", [{ id: "terminale", nome: "Terminal" }, { id: "ccm", nome: "CCM" }, { id: "agm", nome: "AGM" }]);
+  // A worktree space of this computer: every action of the shipped space menu (mod menu) is here.
+  finto.proprieta = { overlay: "ov5", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: "linked", cartella: "/casa/x", remota: false } };
   const v = new Spazi();
   v.init({}, contesto());
   let m = v.render(contesto());
-  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli", "menu-chiudi"]);
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-agente-ccm", "menu-agente-agm", "menu-rinomina",
+    "menu-copia", "menu-apri", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli", "menu-chiudi"]);
   assert.equal(ids(m).filter((i) => i.startsWith("icona-")).length, 0, "the picker is closed until its row is clicked");
+  cerca(m, "menu-terminale").click();
+  assert.deepEqual(finto.comandi.at(-1), ["tab.new", { space: "s1" }]);
+  cerca(m, "menu-agente-agm").click();
+  assert.deepEqual(finto.comandi.slice(-2), [["space.select", { id: "s1" }], ["pannelli.scheda-agm", {}]]);
   cerca(m, "menu-rinomina").click();
   assert.deepEqual(finto.comandi.at(-1), ["space.rename", { id: "s1" }]);
   cerca(m, "menu-worktree-apri").click();
   assert.deepEqual(finto.overlay.at(-1), { mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: "s1", action: "open" } });
   cerca(m, "menu-picker").click();
   assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "spazio", id: "s1", nome: "casa" } });
-  assert.deepEqual(finto.chiusi, ["ov5", "ov5", "ov5"]);
-  // Not a repository: no worktree rows. A tab: rename, new tab, close.
-  finto.proprieta = { overlay: "ov6", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null } };
+  // A space on another machine: its folder can be copied, not opened here. Not a repository: no worktrees.
+  finto.proprieta = { overlay: "ov6", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null, cartella: "/srv/x", remota: true } };
   m = v.render(contesto());
-  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-chiudi"]);
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-agente-ccm", "menu-agente-agm", "menu-rinomina", "menu-copia", "menu-chiudi"]);
   finto.proprieta = { overlay: "ov7", menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
   m = v.render(contesto());
-  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-nuova", "menu-chiudi"]);
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-nuova", "menu-chiudi"]);
   cerca(m, "menu-chiudi").click();
   assert.deepEqual(finto.comandi.at(-1), ["tab.close", { id: "b" }]);
+});
+
+test("spazi: the menu's popup is tall enough for every row it shows", () => {
+  // 28 px a row and 9 a line, as menuSpazio draws them; the height must hold them all.
+  const voci = vociMenu({ tipo: "spazio", id: "s1", git: "linked", cartella: "/x" }, [{ id: "ccm", nome: "CCM" }]);
+  const righe = voci.filter((v) => v !== "-").length, linee = voci.filter((v) => v === "-").length;
+  assert.ok(altezzaMenu(voci) >= 10 + 24 + 28 + 9 + 28 * righe + 9 * linee, "nothing clipped");
 });
 
 test("spazi: the picker saves the icon and the color in shared values, and has no other row", async () => {

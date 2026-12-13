@@ -47,7 +47,7 @@ import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, 
 import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara,
   ICONA_PANNELLI, COLONNA, TENDINA, colonnaDi, TENDINE, soloFissa, disponi } from "./blocchi.js";
 import { tastoPalette, tastoDi, dove, breve, aspettoMacchina, comandoDi } from "./piede.js";
-import { SCHEDE, ELENCO, schedaDi, apriScheda } from "./schede.js";
+import { schedePer, ELENCO, schedaDi, apriScheda } from "./schede.js";
 import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, CHIAVE_VALIDA, argomentiRemoti, macchineRemote, chiaveDi } from "./nuove.js";
 
 const PANEL = "brudr.panel", PRIVATE = "brudr.private";
@@ -116,7 +116,7 @@ export default class Pannelli extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     // New tabs with three panes (schede.js): the "+" menu and the keys send "pannelli.scheda-<id>".
     // The menu (mod nuova-scheda) reads the choices from here: one list, in schede.js.
-    setShared(ELENCO, SCHEDE.map(({ id, nome, programma }) => ({ id, nome, programma })));
+    setShared(ELENCO, schedePer(window()?.platform).map(({ id, nome, programma }) => ({ id, nome, programma })));
     cx.spawn(async (cx) => {
       for (;;) {
         let comando;
@@ -126,7 +126,7 @@ export default class Pannelli extends View {
           this.comando(cx, c);
           continue;
         }
-        const s = schedaDi(comando);
+        const s = schedaDi(comando, window()?.platform);
         if (!s) continue;
         const attivo = spaces().find((x) => x.active);
         const h = {

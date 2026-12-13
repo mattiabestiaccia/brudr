@@ -22,7 +22,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { vociMenu, altezzaMenu, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
+import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -318,7 +318,7 @@ export default class Spaces extends View {
   menu(w) {
     const g = this.git?.[where(w, panes())];
     const git = g ? (g.linked ? "linked" : "main") : null;
-    this.apriMenu({ tipo: "spazio", id: w.id, nome: w.name, git });
+    this.apriMenu({ tipo: "spazio", id: w.id, nome: w.name, git, cartella: place(w, panes()) || null, remota: Boolean(w.machine) });
   }
 
   // Right-click on a tab: an agent's tab gets the agent's menu (agenti), any other the tab's menu.
@@ -331,7 +331,7 @@ export default class Spaces extends View {
   }
 
   apriMenu(m) {
-    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m).length), props: { menuSpazio: m } });
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m, shared(ELENCO_SCHEDE))), props: { menuSpazio: m } });
   }
 
   // The menu popup (props.menuSpazio): a row that opens the picker, then the actions.
@@ -343,14 +343,22 @@ export default class Spaces extends View {
       .child(div().flex_1().min_w(0).truncate().child(testo));
     const picker = voce("menu-picker", "Icona e colore", () => {
       chiudi();
-      const { git: _git, ...s } = m;
+      const { git: _git, cartella: _c, remota: _r, ...s } = m;
       openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 220, props: { selettore: s } });
     }).child(div().text_color(t.dim).child("\u203a"));
-    const azioni = vociMenu(m).map(([id, testo, comando, argomenti]) => voce(`menu-${id}`, testo, () => {
+    const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
+    const azioni = vociMenu(m, shared(ELENCO_SCHEDE)).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {
+      const [, , comando, argomenti] = v;
+      if (comando === "copia") cx?.write_to_clipboard(argomenti.testo);
       chiudi();
       if (comando === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(argomenti.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: argomenti });
-      else run(comando, argomenti);
-    }, id === "chiudi" ? (t.ansi1 ?? t.foreground) : t.foreground));
+      else if (comando === "scheda") {
+        // The pannelli mod opens the new tab in the active space.
+        run("space.select", { id: argomenti.space });
+        run(`pannelli.scheda-${argomenti.scheda}`);
+      } else if (comando === "apri") exec(window()?.platform === "macos" ? "open" : "xdg-open", [argomenti.cartella]).catch(() => null);
+      else if (comando !== "copia") run(comando, argomenti);
+    }, v[0] === "chiudi" ? (t.ansi1 ?? t.foreground) : t.foreground));
     return v_flex().id("menu-spazio").w_full().p(5).bg(t.popover).text_size(12.5)
       .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(`${m.tipo === "spazio" ? "Spazio" : "Terminale"} ${m.nome ?? ""}`.trim()))
       .child(picker)

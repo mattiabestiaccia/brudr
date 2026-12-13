@@ -52,6 +52,22 @@ export const SCHEDE = [
   { id: "pif", nome: "PIF", argv: ["pif"], programma: "pi" },
 ];
 
+// On Omarchy the launchers are other ones (ccm, gptm, pim, agm in meta; ccf, pif, agf in office):
+// ccb, pib and gpb don't exist there (Mattia, 13 December 2026).
+export const SCHEDE_LINUX = [
+  { id: "terminale", nome: "Terminal", argv: null, programma: "shell" },
+  { id: "ccm", nome: "CCM", argv: ["ccm"], programma: "claude" },
+  { id: "gptm", nome: "GPTM", argv: ["gptm"], programma: "codex" },
+  { id: "pim", nome: "PIM", argv: ["pim"], programma: "pi" },
+  { id: "agm", nome: "AGM", argv: ["agm"], programma: "antigravity" },
+  { id: "ccf", nome: "CCF", argv: ["ccf"], programma: "claude" },
+  { id: "pif", nome: "PIF", argv: ["pif"], programma: "pi" },
+  { id: "agf", nome: "AGF", argv: ["agf"], programma: "antigravity" },
+];
+
+/** The choices of this computer: Omarchy's launchers on Linux, the Mac's elsewhere. */
+export const schedePer = (piattaforma) => (piattaforma === "linux" ? SCHEDE_LINUX : SCHEDE);
+
 export const COMANDO = "scheda-";
 
 /** Shared state key: the choices as the menu shows them (id, nome, programma). */
@@ -61,9 +77,9 @@ export const ELENCO = "pannelli.schede";
 export const ATTESA_MS = 3000, PASSO_MS = 40;
 
 /** The scheda a nextCommand() string asks for, or null. */
-export function schedaDi(comando) {
+export function schedaDi(comando, piattaforma = "macos") {
   if (typeof comando !== "string" || !comando.startsWith(COMANDO)) return null;
-  return SCHEDE.find((s) => s.id === comando.slice(COMANDO.length)) ?? null;
+  return schedePer(piattaforma).find((s) => s.id === comando.slice(COMANDO.length)) ?? null;
 }
 
 /**

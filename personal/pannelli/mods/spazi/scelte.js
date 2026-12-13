@@ -23,6 +23,7 @@ export const ICONE = ["cartella", "scatola", "bussola", "persona", "terminale", 
 export const COLORI = ["#e5484d", "#e9873a", "#e0b341", "#3fb27f", "#22a99a", "#4f7be8", "#9b6cf0", "#d9649a", "#8b8d98"];
 
 export const ICONA_SPAZIO = "cartella", ICONA_TERMINALE = "terminale";
+export const ELENCO_SCHEDE = "pannelli.schede"; // published by the pannelli mod (schede.js ELENCO)
 export const CHIAVE_ICONE = "spazi.icone", CHIAVE_COLORI = "spazi.colori", CHIAVE_SCHEDE = "spazi.schede", CHIAVE_COLORI_TIPO = "agenti.colori";
 
 const valida = (nome) => ICONE.includes(nome);
@@ -111,25 +112,37 @@ export function soloPresenti(valori, ids) {
   return { valori: out, tolti };
 }
 
-// The actions of a space's or a tab's menu, after "Icona e colore": the shipped menu's (mod menu),
-// in Italian, in one list. m: { tipo: "spazio" | "scheda", id, space, git: "main" | "linked" | null }.
-// Each is [id, label, command, args]; the command "worktree" opens the worktree dialog.
-export function vociMenu(m) {
+// The actions of a space's or a tab's menu, after "Icona e colore", in one list. m: { tipo:
+// "spazio" | "scheda", id, space, git: "main" | "linked" | null, cartella, remota }; elenco: the
+// new-tab choices the pannelli mod publishes ([{ id, nome }], shared pannelli.schede).
+// Each is [id, label, command, args], or "-" for a line. Commands of their own: "worktree" opens
+// the worktree dialog, "scheda" a new tab with three panes (pannelli), "copia" copies text,
+// "apri" opens a folder in the system's file manager.
+export function vociMenu(m, elenco = []) {
   if (m?.tipo === "scheda") return [
     ["rinomina", "Rinomina", "tab.rename", { id: m.id }],
     ["nuova", "Nuova scheda", "tab.new", { space: m.space }],
+    "-",
     ["chiudi", "Chiudi la scheda", "tab.close", { id: m.id }],
   ];
+  const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
   return [
+    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],
+    ...agenti.map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
+    "-",
     ["rinomina", "Rinomina", "space.rename", { id: m?.id }],
+    ...(m?.cartella ? [["copia", "Copia il percorso", "copia", { testo: m.cartella }]] : []),
+    ...(m?.cartella && !m.remota ? [["apri", "Apri la cartella", "apri", { cartella: m.cartella }]] : []),
     ...(m?.git ? [
       ["worktree-nuovo", "Nuovo worktree", "worktree", { space: m.id, action: "new" }],
       ["worktree-apri", "Apri worktree", "worktree", { space: m.id, action: "open" }],
     ] : []),
     ...(m?.git === "linked" ? [["worktree-togli", "Rimuovi worktree", "worktree", { space: m.id, action: "remove" }]] : []),
+    "-",
     ["chiudi", "Chiudi lo spazio", "space.close", { id: m?.id }],
   ];
 }
 
-// The menu popup's height: title, the picker's row, a line, then the actions (28 px each).
-export const altezzaMenu = (n) => 10 + 22 + 28 + 9 + 28 * n;
+// The menu popup's height: padding, title, the picker's row and its line, then 28 px per action
+// and 9 per line, with room to spare (a clipped last row hid "Chiudi" on 13 December 2026).
+export const altezzaMenu = (voci) => 10 + 24 + 28 + 9 + voci.reduce((h, v) => h + (v === "-" ? 9 : 28), 0) + 24;
