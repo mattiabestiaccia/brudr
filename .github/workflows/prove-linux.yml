@@ -22,6 +22,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "1"
   CARGO_PROFILE_TEST_DEBUG: "1"
   CARGO_INCREMENTAL: "0"
+  SAVE_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/linux/omarchy' }}
 
 jobs:
   mod:
@@ -32,10 +33,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.14"
       - name: Identità git per i repository temporanei delle prove
@@ -50,6 +51,8 @@ jobs:
             node --test "$f"
             echo "::endgroup::"
           done
+      - name: Crate per le prove che compilano il lettore dei layout
+        run: cargo fetch --locked
       # test_spf_apri.py resta fuori: prova l'apertura di Superfile sul Mac (AppleScript, open).
       - name: Prove Python dei pannelli
         run: |
@@ -75,9 +78,10 @@ jobs:
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Cache della compilazione
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &cache-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
@@ -95,5 +99,16 @@ jobs:
             libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev
       - name: Sorgenti invariate fresche per la cache
         run: scripts/ci-sources restore
+      - name: Compila le prove
+        run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' --no-run
+      - name: Nota dei sorgenti della build
+        if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: scripts/ci-sources record
+      - name: Salva la cache della compilazione
+        if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cache-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Prove
         run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' -- --test-threads 4
