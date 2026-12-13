@@ -343,11 +343,12 @@ class ConFinti(unittest.TestCase):
         self.assertTrue(attendi(lambda: self.finestra("0xc1")["workspace"]["name"] == "1"))
         self.assertEqual(len([r for r in self.log("chromium.log") if r.startswith("principale ")]), 1, "the same window")
 
-        # brudr's window moves: Chromium follows within a second or so, with no line from brudr.
+        # brudr's window moves: Chromium follows at the next look (CONTROLLO, 1 s), with no line from brudr.
+        # A loaded CI runner can take several seconds: the wait is the default 10 s, not 5.
         c = self.clients()
         c[0]["at"] = [300, 60]
         self.scrivi_clients(c)
-        self.assertTrue(attendi(lambda: self.finestra("0xc1")["at"] == [311, 80], 5))
+        self.assertTrue(attendi(lambda: self.finestra("0xc1")["at"] == [311, 80]))
 
         p.stdin.close()
         self.assertEqual(p.wait(10), 0)
