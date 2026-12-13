@@ -15,6 +15,9 @@ logical pixels. The helper:
   border, rounding, shadow, blur or animation, and puts it over the block: brudr's window
   position plus the block's rectangle, on brudr's workspace;
 - on hide moves it to the special workspace brudr-web, on close closes it;
+- when Chromium's window of a shown block is closed by hand (its ×, Ctrl+Shift+W, a crash),
+  hides brudr's panel column too (`brudr do layout.hide {"id": "panel"}`), so the panel doesn't
+  stay open and empty (Mattia, 13 December 2026);
 - follows brudr: on Hyprland's events (.socket2.sock), and once a second while a window shows;
 - at the end of its input (brudr closed the web blocks, or quit) closes Chromium.
 
@@ -23,7 +26,7 @@ logical pixels. The helper:
 
 Hyprland 0.56 with the Lua configuration: dispatchers have the form
   hyprctl dispatch "hl.dsp.window.move({ x = 10, y = 20, window = 'address:0x...' })"
-BRUDR_WEB_CHROMIUM names another Chromium program.
+BRUDR_WEB_CHROMIUM names another Chromium program, BRUDR_APP_CLI another app command.
 """
 import hashlib
 import json
@@ -213,6 +216,26 @@ def controlla(env, which=shutil.which):
     return manca
 
 
+def comando_app(env, which=shutil.which):
+    """The app's command line program: brudr on Linux, herdr-app where brudr isn't."""
+    return env.get("BRUDR_APP_CLI") or which("brudr") or which("herdr-app")
+
+
+def nascondi_pannello(env):
+    """Hides brudr's panel column, where the web blocks are. Errors only go to stderr."""
+    cli = comando_app(env)
+    if not cli:
+        print("brudr-web: no brudr command to hide the panel", file=sys.stderr)
+        return
+    try:
+        r = subprocess.run([cli, "do", "layout.hide", json.dumps({"id": "panel"})], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=5)
+        if r.returncode != 0:
+            print(f"brudr-web: hiding the panel failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"brudr-web: hiding the panel failed: {e}", file=sys.stderr)
+
+
 def programma_chromium(env, which=shutil.which):
     return which(env.get("BRUDR_WEB_CHROMIUM") or "chromium")
 
@@ -347,9 +370,15 @@ class Aiutante:
         if clients is None:
             return
         per_indirizzo = {c.get("address"): c for c in clients}
+        chiusi_a_mano = False
         for p in self.pannelli.values():
             if p.indirizzo and p.indirizzo not in per_indirizzo:
                 p.indirizzo = None  # closed by hand: the block's next show opens it again
+                if not p.nascosto:
+                    p.nascosto = True  # brudr's hide comes next; nothing to place meanwhile
+                    chiusi_a_mano = True
+        if chiusi_a_mano:
+            nascondi_pannello(self.env)
         presi = {p.indirizzo for p in self.pannelli.values() if p.indirizzo}
         ora = time.monotonic()
         # A launcher that found no running Chromium (it was ending) became the main process.

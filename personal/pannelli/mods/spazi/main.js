@@ -6,9 +6,9 @@
 // - each space with an icon in its color (not its initial), and under it its tabs, each with the
 //   icon of its agent's family colored by the session's kind (the agenti mod publishes the colors)
 //   or a terminal icon (scelte.js); a click on a tab shows it, the shown ones are marked;
-// - right-click on a space or a tab without an agent: the selector of icon and color (a popup of
-//   this mod, props.selettore), with the shipped menu one row away; on an agent's tab: the agent's
-//   menu of the agenti mod;
+// - right-click on a space or a tab without an agent: its menu (a popup of this mod,
+//   props.menuSpazio): "Icona e colore" opens the picker (props.selettore), then the shipped
+//   actions in one list (scelte.js vociMenu); on an agent's tab: the agent's menu of the agenti mod;
 // - the arrow in the header narrows the sidebar to its rail and widens it back; on the rail only
 //   icons and colors, names in tooltips.
 // It publishes each machine's name, logo and color (shared spazi.macchine) for the sidebar's foot.
@@ -22,7 +22,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
+import { vociMenu, altezzaMenu, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -76,7 +76,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    if (props()?.selettore) return; // the selector popup: no list to keep
+    if (props()?.selettore || props()?.menuSpazio) return; // a popup: no list to keep
     this.host = null; // this computer's name, for its header
     cx.spawn(async (cx) => {
       const r = await exec("uname", ["-n"], { timeout: 5000 }).catch(() => null);
@@ -313,21 +313,52 @@ export default class Spaces extends View {
     });
   }
 
-  // Right-click on a space: the selector of icon and color, with the shipped menu one row away.
+  // Right-click on a space: its menu (props.menuSpazio), the picker of icon and color first, then
+  // the shipped actions, all in one list (Mattia, 13 December 2026).
   menu(w) {
-    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 250, props: { selettore: { tipo: "spazio", id: w.id, nome: w.name } } });
+    const g = this.git?.[where(w, panes())];
+    const git = g ? (g.linked ? "linked" : "main") : null;
+    this.apriMenu({ tipo: "spazio", id: w.id, nome: w.name, git });
   }
 
-  // Right-click on a tab: an agent's tab gets the agent's menu (agenti), any other the selector.
+  // Right-click on a tab: an agent's tab gets the agent's menu (agenti), any other the tab's menu.
   menuScheda(w, c, a) {
     if (a.agente) {
       openOverlay({ mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: a.agente, tab: c.id } } });
       return;
     }
-    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 250, props: { selettore: { tipo: "scheda", id: c.id, space: w.id, nome: a.nome } } });
+    this.apriMenu({ tipo: "scheda", id: c.id, space: w.id, nome: a.nome });
   }
 
-  // The selector popup (props.selettore): icons, colors, then the shipped menu of the space or tab.
+  apriMenu(m) {
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m).length), props: { menuSpazio: m } });
+  }
+
+  // The menu popup (props.menuSpazio): a row that opens the picker, then the actions.
+  menuSpazio(t) {
+    const { overlay, menuSpazio: m } = props();
+    const chiudi = () => closeOverlay(overlay);
+    const voce = (id, testo, azione, colore = t.foreground) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
+      .text_color(colore).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione)
+      .child(div().flex_1().min_w(0).truncate().child(testo));
+    const picker = voce("menu-picker", "Icona e colore", () => {
+      chiudi();
+      const { git: _git, ...s } = m;
+      openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 220, props: { selettore: s } });
+    }).child(div().text_color(t.dim).child("\u203a"));
+    const azioni = vociMenu(m).map(([id, testo, comando, argomenti]) => voce(`menu-${id}`, testo, () => {
+      chiudi();
+      if (comando === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(argomenti.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: argomenti });
+      else run(comando, argomenti);
+    }, id === "chiudi" ? (t.ansi1 ?? t.foreground) : t.foreground));
+    return v_flex().id("menu-spazio").w_full().p(5).bg(t.popover).text_size(12.5)
+      .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(`${m.tipo === "spazio" ? "Spazio" : "Terminale"} ${m.nome ?? ""}`.trim()))
+      .child(picker)
+      .child(div().h(1).mx(4).my(4).bg(t.border))
+      .children(azioni);
+  }
+
+  // The picker popup (props.selettore): icons and colors of a space or a tab.
   selettore(t) {
     const { overlay, selettore: s } = props();
     const chiudi = () => closeOverlay(overlay);
@@ -345,13 +376,6 @@ export default class Spaces extends View {
     const cella = (id, el) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(5).bg(t.raised)
       .cursor_pointer().hover((x) => x.bg(t.hover)).child(el);
     const titolo = (testo) => div().px(6).pt(4).pb(2).text_size(11).text_color(t.dim).child(testo);
-    const altro = h_flex().id("selettore-menu").h(28).px(8).mt(4).gap(8).items_center().rounded(6).text_size(12.5).text_color(t.foreground)
-      .cursor_pointer().hover((x) => x.bg(t.hover))
-      .on_click(() => {
-        chiudi();
-        openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: spazio ? { tab: "space", target: { id: s.id } } : { tab: "tab", target: { id: s.id, space: s.space } } });
-      })
-      .child(div().flex_1().child(spazio ? "Altre azioni dello spazio…" : "Altre azioni della scheda…"));
     return v_flex().id("selettore").w_full().p(5).bg(t.popover).text_size(12.5)
       .child(div().px(6).pb(2).truncate().text_color(t.foreground).font_medium().child(`${spazio ? "Spazio" : "Terminale"} ${s.nome ?? ""}`.trim()))
       .child(titolo("Icona"))
@@ -360,9 +384,7 @@ export default class Spaces extends View {
           .on_click(() => scegli({ icona: n })))))
       .child(titolo("Colore"))
       .child(h_flex().id("selettore-colori").flex_wrap().gap(4).px(4)
-        .children(COLORI.map((c) => cella(`colore-${c}`, div().size(16).rounded(8).bg(c)).on_click(() => scegli({ colore: c })))))
-      .child(div().h(1).mx(4).mt(6).bg(t.border))
-      .child(altro);
+        .children(COLORI.map((c) => cella(`colore-${c}`, div().size(16).rounded(8).bg(c)).on_click(() => scegli({ colore: c })))));
   }
 
   orderingDue(now) {
@@ -668,6 +690,7 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     if (props()?.selettore) return this.selettore(t);
+    if (props()?.menuSpazio) return this.menuSpazio(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();

@@ -17,8 +17,10 @@
 //   firstmate home, so a worker's firstmate.home names its first mate: the agent terminal whose
 //   folder hashes to the same 8 hex digits, on the same machine.
 // - Meta: the default profiles, which this machine keeps for the meta zone (Claude with
-//   CLAUDE_CONFIG_DIR unset or ~/.claude, Codex with CODEX_HOME unset or ~/.codex), or the
-//   launcher cco (CC_LAUNCHER=cco). Only Claude and Codex.
+//   CLAUDE_CONFIG_DIR unset or ~/.claude, Codex with CODEX_HOME unset or ~/.codex, Pi with
+//   PI_CODING_AGENT_DIR unset or ~/.pi/agent, Antigravity without AGF_LAUNCHER: the launchers
+//   ccm, gptm, pim and agm), or the launcher cco (CC_LAUNCHER=cco). Mattia, 13 December 2026:
+//   agm is meta, red like the others.
 // - Lounge: no sign yet (desktop apps are not terminals; its terminal sessions have no launcher):
 //   a launcher that sets CC_LAUNCHER would be one line in LANCIATORI.
 
@@ -39,6 +41,9 @@ export const PROFILI = [
   { tipo: "firstmate", programma: "pi", chiave: "PI_CODING_AGENT_DIR", cartella: ".config/firstmate/pi" },
   { tipo: "meta", programma: "claude", chiave: "CLAUDE_CONFIG_DIR", cartella: ".claude", vuoto: true },
   { tipo: "meta", programma: "codex", chiave: "CODEX_HOME", cartella: ".codex", vuoto: true },
+  { tipo: "meta", programma: "pi", chiave: "PI_CODING_AGENT_DIR", cartella: ".pi/agent", vuoto: true },
+  // agf marks itself with AGF_LAUNCHER (LANCIATORI, read first); agy without it is agm's.
+  { tipo: "meta", programma: "antigravity", chiave: "AGF_LAUNCHER", cartella: "", vuoto: true },
 ];
 
 export const TASK = "firstmate.task", CASA = "firstmate.home";

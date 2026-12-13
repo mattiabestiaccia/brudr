@@ -69,7 +69,10 @@ test("the kind an environment names", () => {
   assert.equal(t({ CC_LAUNCHER: "cco" }, "claude"), "meta");
   assert.equal(t({ CLAUDE_CONFIG_DIR: `${CASA}/.config/firstmate/claude` }, "claude"), null, "office's profile without its launcher");
   assert.equal(t({ CODEX_HOME: `${CASA}/.codex-fm` }, "codex"), null);
-  assert.equal(t({}, "pi"), null, "Pi is never meta");
+  assert.equal(t({}, "pi"), "meta", "pim: Pi on the default profile");
+  assert.equal(t({ PI_CODING_AGENT_DIR: `${CASA}/.pi/agent` }, "pi"), "meta");
+  assert.equal(t({ PI_CODING_AGENT_DIR: `${CASA}/.pi-altro` }, "pi"), null);
+  assert.equal(t({}, "antigravity"), "meta", "agm: agy without agf's mark");
   assert.equal(t({}, null), null);
   assert.equal(t({ FM_TASK_ID: "x", CC_LAUNCHER: "ccf" }, "claude"), null, "a worker inherits ccf: its labels say what it is");
   assert.equal(t(null, "claude"), null, "not read: unknown");
@@ -114,7 +117,7 @@ function scenario() {
     ["t2", { CC_LAUNCHER: "ccf", FM_TASK_ID: "lavoro" }],
     ["t3", {}],
     ["t4", {}],
-    ["t5", {}],
+    ["t5", { PI_CODING_AGENT_DIR: `${CASA}/.pi-prova` }],
     ["vps/t7", {}],
     ["t8", {}],
   ]);
@@ -401,7 +404,7 @@ function brudrAgenti() {
     ambienti: {
       101: { CC_LAUNCHER: "ccf", CLAUDE_CONFIG_DIR: `${CASA}/.config/firstmate/claude` },
       102: { CC_LAUNCHER: "ccf", FM_TASK_ID: "lavoro" },
-      103: {}, 104: {}, 105: {}, 107: {},
+      103: {}, 104: {}, 105: { PI_CODING_AGENT_DIR: `${CASA}/.pi-prova` }, 107: {},
     },
   });
 }

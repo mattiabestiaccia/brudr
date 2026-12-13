@@ -110,3 +110,26 @@ export function soloPresenti(valori, ids) {
   }
   return { valori: out, tolti };
 }
+
+// The actions of a space's or a tab's menu, after "Icona e colore": the shipped menu's (mod menu),
+// in Italian, in one list. m: { tipo: "spazio" | "scheda", id, space, git: "main" | "linked" | null }.
+// Each is [id, label, command, args]; the command "worktree" opens the worktree dialog.
+export function vociMenu(m) {
+  if (m?.tipo === "scheda") return [
+    ["rinomina", "Rinomina", "tab.rename", { id: m.id }],
+    ["nuova", "Nuova scheda", "tab.new", { space: m.space }],
+    ["chiudi", "Chiudi la scheda", "tab.close", { id: m.id }],
+  ];
+  return [
+    ["rinomina", "Rinomina", "space.rename", { id: m?.id }],
+    ...(m?.git ? [
+      ["worktree-nuovo", "Nuovo worktree", "worktree", { space: m.id, action: "new" }],
+      ["worktree-apri", "Apri worktree", "worktree", { space: m.id, action: "open" }],
+    ] : []),
+    ...(m?.git === "linked" ? [["worktree-togli", "Rimuovi worktree", "worktree", { space: m.id, action: "remove" }]] : []),
+    ["chiudi", "Chiudi lo spazio", "space.close", { id: m?.id }],
+  ];
+}
+
+// The menu popup's height: title, the picker's row, a line, then the actions (28 px each).
+export const altezzaMenu = (n) => 10 + 22 + 28 + 9 + 28 * n;

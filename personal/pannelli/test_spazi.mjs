@@ -394,7 +394,7 @@ test("spazi: a space keeps the color chosen in the selector when space.colors ga
   assert.ok(!spazio.includes("ansi3"), "not the palette's");
 });
 
-test("spazi: a click on a tab shows it; right-click opens the agent's menu or the selector", async () => {
+test("spazi: a click on a tab shows it; right-click opens the agent's menu or the menu with the picker", async () => {
   const finto = conSchede();
   finto.spaces = function () {
     return [{ id: "s1", name: "casa", active: false, machine: null, tabs: this.schede }, { id: "s2", name: "altro", active: true, machine: null, tabs: [] }];
@@ -405,12 +405,40 @@ test("spazi: a click on a tab shows it; right-click opens the agent's menu or th
   cerca(albero, "scheda-a").giu.right();
   assert.deepEqual(finto.overlay.at(-1), { mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: "t1", tab: "a" } } });
   cerca(albero, "scheda-b").giu.right();
-  assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
+  assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
   cerca(albero, "space-s1").giu.right();
-  assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "spazio", id: "s1", nome: "casa" } });
+  assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null } });
 });
 
-test("spazi: the selector saves the icon and the color in shared values, and leads to the shipped menu", async () => {
+test("spazi: the menu of a space shows the picker as a row and every action in the same list", async () => {
+  const finto = conSchede();
+  globalThis.FINTO = finto;
+  // A worktree space: every action of the shipped space menu (mod menu) is here, worktrees too.
+  finto.proprieta = { overlay: "ov5", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: "linked" } };
+  const v = new Spazi();
+  v.init({}, contesto());
+  let m = v.render(contesto());
+  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli", "menu-chiudi"]);
+  assert.equal(ids(m).filter((i) => i.startsWith("icona-")).length, 0, "the picker is closed until its row is clicked");
+  cerca(m, "menu-rinomina").click();
+  assert.deepEqual(finto.comandi.at(-1), ["space.rename", { id: "s1" }]);
+  cerca(m, "menu-worktree-apri").click();
+  assert.deepEqual(finto.overlay.at(-1), { mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: "s1", action: "open" } });
+  cerca(m, "menu-picker").click();
+  assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "spazio", id: "s1", nome: "casa" } });
+  assert.deepEqual(finto.chiusi, ["ov5", "ov5", "ov5"]);
+  // Not a repository: no worktree rows. A tab: rename, new tab, close.
+  finto.proprieta = { overlay: "ov6", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null } };
+  m = v.render(contesto());
+  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-chiudi"]);
+  finto.proprieta = { overlay: "ov7", menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
+  m = v.render(contesto());
+  assert.deepEqual(ids(m).filter((i) => i.startsWith("menu-")), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-nuova", "menu-chiudi"]);
+  cerca(m, "menu-chiudi").click();
+  assert.deepEqual(finto.comandi.at(-1), ["tab.close", { id: "b" }]);
+});
+
+test("spazi: the picker saves the icon and the color in shared values, and has no other row", async () => {
   const finto = conSchede();
   globalThis.FINTO = finto;
   finto.proprieta = { overlay: "ov7", selettore: { tipo: "spazio", id: "s1", nome: "casa" } };
@@ -425,17 +453,13 @@ test("spazi: the selector saves the icon and the color in shared values, and lea
   assert.deepEqual(finto.condivisi.get("space.colors"), { s1: "#3fb27f" });
   assert.deepEqual(finto.condivisi.get("spazi.colori"), { s1: "#3fb27f" }, "kept by spazi too, for a machine that goes away");
   assert.deepEqual(finto.chiusi, ["ov7", "ov7"]);
-  cerca(m, "selettore-menu").click();
-  assert.deepEqual(finto.overlay.at(-1).props, { tab: "space", target: { id: "s1" } });
-  assert.equal(finto.overlay.at(-1).mod, "menu");
+  assert.equal(cerca(m, "selettore-menu"), null, "the actions are in the menu, not under the picker");
   // A terminal without an agent.
   finto.proprieta = { overlay: "ov8", selettore: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
   m = v.render(contesto());
   cerca(m, "icona-fulmine").click();
   cerca(m, "colore-#e5484d").click();
   assert.deepEqual(finto.condivisi.get("spazi.schede"), { b: { icona: "fulmine", colore: "#e5484d" } });
-  cerca(m, "selettore-menu").click();
-  assert.deepEqual(finto.overlay.at(-1).props, { tab: "tab", target: { id: "b", space: "s1" } });
 });
 
 test("spazi: choices of spaces and tabs that are gone are dropped; another machine's stay", async () => {
