@@ -297,6 +297,7 @@ class Aiutante:
         os.makedirs(self.profilo, mode=0o700, exist_ok=True)
         opzioni = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        start_new_session=True)
+        noti = {c.get("address") for c in clients()}  # before the launch: its window can come at once
         try:
             if self.vivo():
                 self.lanciatori.append(subprocess.Popen(argv, **opzioni))
@@ -305,7 +306,7 @@ class Aiutante:
         except OSError as e:
             print(f"brudr-web: cannot start chromium: {e}", file=sys.stderr)
             return
-        p.noti = {c.get("address") for c in clients()}
+        p.noti = noti
         p.attesa = time.monotonic()
 
     def lascia(self, p):

@@ -8,6 +8,8 @@ gets to it (float, workspace, size, place, close); the fake chromium adds its wi
 file, hands a second window to the running one like Chromium does with one profile, and ends
 when it has no window left.
 """
+import contextlib
+import fcntl
 import json
 import os
 import runpy
@@ -277,8 +279,20 @@ class ConFinti(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def scrivi_clients(self, c):
-        with open(os.path.join(self.dir, "clients.json"), "w") as f:
+        percorso = os.path.join(self.dir, "clients.json")
+        with open(percorso + ".tmp", "w") as f:
             json.dump(c, f)
+        os.replace(percorso + ".tmp", percorso)
+
+    @contextlib.contextmanager
+    def clients_bloccati(self):
+        """clients.json under the fakes' lock: the fake Chromium rewrites it every 50 ms, so a change
+        made without the lock can be lost under its stale copy."""
+        with open(os.path.join(self.dir, "lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            c = self.clients()
+            yield c
+            self.scrivi_clients(c)
 
     def clients(self):
         with open(os.path.join(self.dir, "clients.json")) as f:
@@ -343,11 +357,11 @@ class ConFinti(unittest.TestCase):
         self.assertTrue(attendi(lambda: self.finestra("0xc1")["workspace"]["name"] == "1"))
         self.assertEqual(len([r for r in self.log("chromium.log") if r.startswith("principale ")]), 1, "the same window")
 
-        # brudr's window moves: Chromium follows within a second or so, with no line from brudr.
-        c = self.clients()
-        c[0]["at"] = [300, 60]
-        self.scrivi_clients(c)
-        self.assertTrue(attendi(lambda: self.finestra("0xc1")["at"] == [311, 80], 5))
+        # brudr's window moves: Chromium follows at the next look (CONTROLLO, 1 s), with no line from brudr.
+        # A loaded CI runner can take several seconds: the wait is the default 10 s, not 5.
+        with self.clients_bloccati() as c:
+            c[0]["at"] = [300, 60]
+        self.assertTrue(attendi(lambda: self.finestra("0xc1")["at"] == [311, 80]))
 
         p.stdin.close()
         self.assertEqual(p.wait(10), 0)

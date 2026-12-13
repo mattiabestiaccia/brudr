@@ -1,0 +1,114 @@
+# Prove del fork brudr su Linux (decisione M86-S34, 13 dicembre 2026).
+# Solo runner Linux, nessun segreto, permessi in sola lettura; eventi: push su ogni ramo e pull_request.
+# ci.yml e release.yml di upstream restano spenti nel fork: usano runner macOS e i segreti del rilascio.
+# Questo file è nuovo e solo nostro, così l'aggiornamento da upstream non lo tocca.
+name: Prove su Linux
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prove-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+  CARGO_PROFILE_DEV_DEBUG: "1"
+  CARGO_PROFILE_TEST_DEBUG: "1"
+  CARGO_INCREMENTAL: "0"
+  SAVE_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/linux/omarchy' }}
+
+jobs:
+  mod:
+    name: Prove dei pannelli e delle mod
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+      - name: Identità git per i repository temporanei delle prove
+        run: |
+          git config --global user.name "prove-linux"
+          git config --global user.email "prove-linux@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Prove delle mod (node --test)
+        run: |
+          for f in personal/pannelli/test_*.mjs; do
+            echo "::group::$f"
+            node --test "$f"
+            echo "::endgroup::"
+          done
+      - name: Crate per le prove che compilano il lettore dei layout
+        run: cargo fetch --locked
+      # test_spf_apri.py resta fuori: prova l'apertura di Superfile sul Mac (AppleScript, open).
+      - name: Prove Python dei pannelli
+        run: |
+          for f in test_pannelli test_brudr_web test_keys_linux test_tasti; do
+            echo "::group::$f"
+            python3 -B "personal/pannelli/$f.py"
+            echo "::endgroup::"
+          done
+
+  rust:
+    name: Prove Rust (cargo test)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Cache della compilazione
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &cache-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: prove-linux-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**', 'crates/**') }}
+          restore-keys: prove-linux-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
+      - name: Dipendenze di compilazione
+        timeout-minutes: 10
+        run: |
+          apt=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt[@]}" update
+          sudo apt-get "${apt[@]}" install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev
+      - name: Sorgenti invariate fresche per la cache
+        run: scripts/ci-sources restore
+      - name: Compila le prove
+        run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' --no-run
+      - name: Nota dei sorgenti della build
+        if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: scripts/ci-sources record
+      - name: Salva la cache della compilazione
+        if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cache-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Prove
+        run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' -- --test-threads 4

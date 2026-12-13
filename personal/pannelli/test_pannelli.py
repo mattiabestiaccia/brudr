@@ -271,14 +271,23 @@ class BrudrPannello(Cartella):
             self.assertEqual((c, out.strip()), (0, atteso), (dentro, err))
 
     def test_link_nvim_aggiunge_le_opzioni_private(self):
-        r = subprocess.run([os.path.join(self.bin, "nvim"), "file.txt"], env=self.env(), capture_output=True,
-                           text=True, timeout=30)
+        # ~/bin comes first in the program's PATH: a fake real nvim there, so the test
+        # does not need Neovim installed (the Linux CI runner has none).
+        casa = os.path.join(self.tmp, "casa")
+        os.makedirs(os.path.join(casa, "bin"))
+        finto = os.path.join(casa, "bin", "nvim")
+        with open(finto, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(finto, 0o755)
+        r = subprocess.run([os.path.join(self.bin, "nvim"), "file.txt"], env=self.env(HOME=casa),
+                           capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(" -n -i NONE ", r.stdout)
         self.assertIn("noundofile noswapfile nobackup nowritebackup", r.stdout)
         self.assertTrue(r.stdout.rstrip().endswith(" file.txt"))
         vero = r.stdout.split()[1]
         self.assertNotEqual(os.path.dirname(vero), self.bin, "the link must not call itself")
+        self.assertEqual(vero, finto)
 
 
 class ConfigurazioneSpf(Cartella):
