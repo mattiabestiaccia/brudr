@@ -474,8 +474,9 @@ class Layout(unittest.TestCase):
         self.assertEqual(open(v, "rb").read(), open(VERTICALE_PRIMA, "rb").read())
 
     def test_layout_verticale_2(self):
-        """brudr-verticale-2: one sidebar (spaces, agents, tabs and panels, two icons), no brand row,
-        footer, tab bar or status bar; the work area as in brudr-verticale."""
+        """brudr-verticale-2: one sidebar (spaces with their tabs, agents, the foot with the machine and
+        the panels' button), no brand row, footer, tab bar or status bar; the work area as in
+        brudr-verticale."""
         sorgente = json.load(open(TRASPARENTE))
         r, p, v, v2 = self.crea2(sorgente)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -485,11 +486,9 @@ class Layout(unittest.TestCase):
         lato, lato_p = d["children"][0], p["children"][0]
         self.assertEqual({k: x for k, x in lato.items() if k != "children"}, {k: x for k, x in lato_p.items() if k != "children"},
                          "the sidebar keeps its id (ctrl-shift-b: layout.toggle:sidebar), size and look")
-        self.assertEqual([c["id"] for c in lato["children"]], ["sidebar-lists", "sidebar-schede", "sidebar-icone"])
-        self.assertEqual(lato["children"][1], {"id": "sidebar-schede", "type": "block", "size": {"px": 220},
-                                               "content": {"mod": "pannelli", "props": {"laterale": True}}})
-        self.assertEqual(lato["children"][2], {"id": "sidebar-icone", "type": "block", "size": {"px": 40},
-                                               "content": {"mod": "stato-icone"}})
+        self.assertEqual([c["id"] for c in lato["children"]], ["sidebar-lists", "sidebar-piede"])
+        self.assertEqual(lato["children"][1], {"id": "sidebar-piede", "type": "block", "size": {"px": 44},
+                                               "content": {"mod": "pannelli", "props": {"piede": True}}})
         liste = lato["children"][0]
         self.assertEqual([(c["id"], c["content"]["mod"]) for c in liste["children"]], [("spaces", "spazi"), ("agents", "agenti")])
         liste_p = lato_p["children"][1]
@@ -500,8 +499,9 @@ class Layout(unittest.TestCase):
             self.assertIsNone(trova(d, id_), id_)
         mods = [n["content"]["mod"] for n in tutti(d) if "mod" in (n.get("content") or {})]
         self.assertEqual(mods.count("pannelli"), 1, "one pannelli block: it is also the keeper of the panels' terminals")
-        for via in ("workspace-chrome", "workspace-status", "tabs", "agents", "spaces", "stato-laterale"):
+        for via in ("workspace-chrome", "workspace-status", "tabs", "agents", "spaces", "stato-laterale", "stato-icone"):
             self.assertNotIn(via, mods)
+        self.assertIsNone(trova(d, "sidebar-schede"), "the tabs live in Spaces")
         self.assertEqual(d["children"][1], v["children"][2], "the work area as in brudr-verticale (pane headers at the bottom)")
         self.assertEqual({k: x for k, x in d.items() if k not in ("children", "title")},
                          {k: x for k, x in p.items() if k not in ("children", "title")}, "same look as brudr-pannelli")
@@ -792,9 +792,9 @@ class ModPannelli(unittest.TestCase):
     def test_sintassi(self):
         d = tempfile.mkdtemp(prefix="pannelli-mod-")
         self.addCleanup(shutil.rmtree, d, True)
-        for f in (MOD, BLOCCHI, STATO, os.path.join(AGENTI, "main.js"), os.path.join(AGENTI, "tipi.js"),
+        for f in (MOD, BLOCCHI, os.path.join(MODS, "piede.js"), STATO, os.path.join(AGENTI, "main.js"), os.path.join(AGENTI, "tipi.js"),
                   os.path.join(ICONE_STATO, "main.js"), os.path.join(ICONE_STATO, "dati.js"),
-                  os.path.join(SPAZI, "main.js"), os.path.join(SPAZI, "macchine.js")):
+                  os.path.join(SPAZI, "main.js"), os.path.join(SPAZI, "macchine.js"), os.path.join(SPAZI, "scelte.js")):
             p = os.path.join(d, os.path.basename(os.path.dirname(f)) + "-" + os.path.basename(f).replace(".js", ".mjs"))
             shutil.copy(f, p)
             r = subprocess.run(["node", "--check", p], capture_output=True, text=True)
@@ -856,35 +856,90 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(albero, json.load(open(ALBERO_VERTICALE)))
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_sezione_laterale(self):
-        """props.laterale: the tabs and the panel icons at the bottom of brudr-verticale-2's sidebar,
-        a column of icons on the sidebar's rail; the keeper mends brudr-verticale-2.json."""
-        s = self.prova(verticale2=True)["laterale"]
-        larga, binario = s["larga"], s["binario"]
-        pannelli = ["pannello-" + c for c in BOTTONI]
-        for k, x in (("larga", larga), ("binario", binario)):
-            self.assertEqual((x["radice"], x["lista"], x["scorre"], x["falliti"], x["restringibili"]), ("v_flex", "v_flex", True, [], []), k)
-            self.assertEqual([i for i in x["ids"] if i.startswith("pannello-")], pannelli, k)
-            self.assertEqual({i: x["suggerimenti"][i] for i in pannelli},
-                             dict(zip(pannelli, ["Superfile", "Neovim", "Hunk", "Revisioni", "Quota", "Tasti", "Private", "Browser"])),
-                             f"{k}: icons only, names in tooltips")
-            self.assertEqual([x["suggerimenti"][f"tab-tb{i}"] for i in (1, 2, 3)], ["Terminal", "lavoro", "un nome di scheda molto lungo"])
-            self.assertEqual(x["suggerimenti"]["tab-new"], "Nuova scheda")
-        self.assertEqual(larga["ids"][:3], ["schede-testa", "tab-new", "tab-scroll"], "a header with + above the tabs")
-        self.assertEqual(larga["testi"], ["Schede", "Terminal", "lavoro", "un nome di scheda molto lungo"], "no panel names: icons")
-        self.assertEqual((larga["pannelli"], larga["aCapo"]), ("h_flex", True), "the panel icons are a row that wraps")
-        self.assertIn("close-tb1", larga["ids"])
-        self.assertEqual(binario["testi"], ["T", "L", "U"], "the rail: icons or initials")
-        self.assertEqual(binario["pannelli"], "v_flex")
-        self.assertNotIn("close-tb1", binario["ids"])
-        for k in ("neovim", "filesNelBinario", "custode"):
+    def test_piede_laterale(self):
+        """props.piede: the machine's icon and the one panels' button at the foot of brudr-verticale-2's
+        sidebar; its menu (props.menu); the panels' column moved to the bottom and back in the layout
+        file; the dropdown (a window overlay, props.tendina its title bar); the keeper mends
+        brudr-verticale-2.json."""
+        s = self.prova(verticale2=True)["piede"]
+        self.assertEqual(s["falliti"], [])
+        largo, binario = s["largo"], s["binario"]
+        for k, x in (("largo", largo), ("binario", binario)):
+            self.assertEqual((x["radice"], x["restringibili"]), ("h_flex", []), k)
+            self.assertEqual(x["immagini"], ["mods/spazi/loghi/omarchy.png", "mods/pannelli/pannelli.svg"],
+                             f"{k}: the machine's logo as Spaces shows it, then the panels' button")
+            self.assertEqual(x["testi"][:6], ["Macchina", "portatile", "Percorso", "/progetto", "Ramo", "main"], "the machine's card")
+            self.assertEqual(x["suggerimenti"]["piede-pannelli"], "Pannelli, impostazioni e comandi")
+            self.assertFalse(any(i.startswith("pannello-") or i.startswith("tab-") for i in x["ids"]), f"{k}: no row of panel icons, no tabs")
+        self.assertEqual((largo["lato"], binario["lato"]), (28, 20), "smaller on the rail")
+        self.assertEqual(binario["suggerimenti"]["pannelli-errore"], "brudr-quota: prova")
+        self.assertEqual(s["apre"], {"mod": "pannelli", "kind": "popup", "width": 260, "height": 440, "props": {"menu": True}})
+        menu = s["menu"]
+        self.assertEqual(menu["ids"], ["menu-pannelli", *["menu-" + c for c in BOTTONI], "menu-impostazioni", "menu-comandi", "menu-ricerca",
+                                       "menu-variante", "menu-posizione"])
+        self.assertEqual(menu["testi"], ["Pannelli", "Superfile", "Neovim", "Hunk", "Revisioni", "Quota", "Tasti", "Private", "Browser",
+                                         "Impostazioni", "Comandi", "Ctrl+Shift+P", "Ricerca",
+                                         "Colonna fissa: passa a tendina", "Ctrl+Alt+Shift+P", "A destra: sposta in basso"])
+        self.assertEqual(menu["restringibili"], [])
+        self.assertEqual(s["menuComandi"], [["pannelli.pannello-neovim", {}], ["app.settings", {}], ["app.palette", {}],
+                                            ["mod.open", {"name": "picker"}], ["pannelli.variante", {}], ["pannelli.posizione", {}]],
+                         "the menu sends mod commands to the keeper")
+        self.assertEqual(s["menuChiusi"], ["ov-menu"] * 6, "every choice closes the menu")
+        for k in ("neovim", "basso", "browserFisso", "fissa", "custode"):
             self.assertEqual((s[k]["falliti"], s[k]["avvisi"], s[k]["blocchi"], s[k]["blocchiSuDisco"], s[k]["visibile"]),
                              ([], [], FIGLI, FIGLI, True), k)
-        self.assertEqual((s["neovim"]["attivo"], s["filesNelBinario"]["attivo"], s["custode"]["attivo"]), ("neovim", "files", "neovim"))
-        self.assertEqual(s["custode"]["barreSuDisco"], ["sidebar", "work"])
-        self.assertEqual(s["custode"]["latoSuDisco"], ["sidebar-lists", "sidebar-schede", "sidebar-icone"])
-        self.assertEqual(s["errore"], ["brudr-quota: prova"])
-        self.assertEqual(s["ridimensioni"], [], "the section never resizes the sidebar")
+        self.assertEqual(s["neovim"]["attivo"], "neovim")
+        basso = s["basso"]
+        self.assertEqual(basso["colonna"], {"variante": "fissa", "posizione": "basso"})
+        self.assertEqual(basso["disco"], {"tipo": "column", "panel": {"px": 300}, "min": 160}, "the layout file: the column at the bottom")
+        self.assertEqual(basso["finestra"], basso["disco"], "applied by brudr")
+        t = s["tendina"]
+        self.assertEqual((t["colonna"], t["tendina"], t["visibile"]), ({"variante": "tendina", "posizione": "basso"}, {"child": "neovim", "overlay": "ov2"}, False))
+        self.assertEqual(t["overlay"], {"kind": "window", "key": "pannelli-tendina-basso", "width": 0.82, "height": 0.42, "layout": {
+            "id": "tendina", "type": "column", "children": [
+                {"id": "tendina-testa", "type": "block", "size": {"px": 30}, "content": {"mod": "pannelli", "props": {"tendina": "neovim"}}},
+                {"id": "tendina-corpo", "type": "block", "content": {"terminal": "brudr-nvim"}}]}})
+        a = s["altraTendina"]
+        self.assertEqual((a["tendina"], a["chiusi"], a["overlay"]["content"], a["visibile"]),
+                         ({"child": "quota", "overlay": "ov3"}, ["ov2"], {"terminal": "brudr-quota"}, False), "one dropdown at a time")
+        self.assertEqual(s["browserFisso"]["attivo"], "browser", "a web block stays in the fixed column")
+        self.assertEqual(s["testa"]["ids"], ["tendina-testa", "tendina-fissa", "tendina-chiudi"])
+        self.assertEqual(s["testa"]["testi"], ["Quota"])
+        self.assertEqual(s["testaComandi"], [["pannelli.variante", {}]])
+        f = s["fissa"]
+        self.assertEqual((f["colonna"], f["tendina"], f["chiusi"], f["attivo"]),
+                         ({"variante": "fissa", "posizione": "destra"}, None, ["ov3"], "quota"), "back in the fixed column, with its panel")
+        self.assertEqual(f["disco"], {"tipo": "row", "panel": {"px": 368}, "min": 280})
+        self.assertEqual(s["custode"]["attivo"], "quota")
+        self.assertEqual(s["custode"]["latoSuDisco"], ["sidebar-lists", "sidebar-piede"])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_disponi_come_crea_layout(self):
+        """disponi() on the right gives back crea-layout's brudr-verticale-2 as it is; at the bottom only
+        work-body's direction and the column's size change."""
+        d = tempfile.mkdtemp(prefix="pannelli-disponi-")
+        self.addCleanup(shutil.rmtree, d, True)
+        v2 = os.path.join(d, "brudr-verticale-2.json")
+        r = subprocess.run([sys.executable, "-B", CREA, TRASPARENTE, *(os.path.join(d, f) for f in ("p.json", "v.json")), v2],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(v2) as f:
+            testo = f.read()
+        out = node('import { disponi } from %s; import fs from "node:fs"; const t = fs.readFileSync(%s, "utf8");'
+                   ' console.log(JSON.stringify([disponi(t, "destra"), disponi(t, "basso"), disponi("{", "basso"), disponi("{}", "basso")]))'
+                   % (json.dumps(pathlib_url(BLOCCHI)), json.dumps(v2)))
+        destra, basso, rotto, senza = out
+        self.assertEqual((destra["cambiato"], destra["testo"]), (False, testo))
+        self.assertTrue(basso["cambiato"])
+        b = json.loads(basso["testo"])
+        self.assertEqual(trova(b, "work-body")["type"], "column")
+        self.assertEqual((trova(b, "panel")["size"], trova(b, "panel")["min"]), ({"px": 300}, 160))
+        prima = json.loads(testo)
+        trova(prima, "work-body")["type"] = "column"
+        trova(prima, "panel")["size"], trova(prima, "panel")["min"] = {"px": 300}, 160
+        self.assertEqual(b, prima, "nothing else changes")
+        self.assertEqual(rotto, {"errore": "layout file not readable"})
+        self.assertEqual(senza, {"errore": 'no column "panel" in the layout file'})
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_barra_verticale(self):
@@ -1002,6 +1057,11 @@ class ModPannelli(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "agenti", "tipi.js")))
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "stato-icone", "dati.js")))
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "globo.svg")))
+        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "pannelli.svg")))
+        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "piede.js")))
+        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "spazi", "scelte.js")))
+        for icona in ("cartella.svg", "terminale.svg", "famiglia-claude.svg", "famiglia-agente.svg"):
+            self.assertTrue(os.path.isfile(os.path.join(app, "mods", "spazi", "icone", icona)), icona)
         v = json.load(open(os.path.join(app, "layouts", "brudr-verticale.json")))
         self.assertEqual([c["id"] for c in v["children"]], ["sidebar", "barra-schede", "work"])
         usate = {n["content"]["mod"] for n in tutti(v) if "mod" in (n.get("content") or {})}
@@ -1031,6 +1091,77 @@ class ModPannelli(unittest.TestCase):
         mods = re.search(r"\nfor mod in ([^;]*); do", testo)
         self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "agenti", "stato-icone", "spazi"}, True)
         self.assertLess(mods.start(), testo.index('"$here/crea-layout"'), "mods before layouts")
+
+    def test_installa_aggiunge_i_tasti_dei_pannelli_che_mancano(self):
+        """An existing keys.json gets the missing panel keys; the person's own bindings stay as they are."""
+        d = tempfile.mkdtemp(prefix="pannelli-tasti-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        os.makedirs(app)
+        propri = {
+            "global": {"ctrl-alt-shift-p": "app.palette", "ctrl-shift-t": "tab.new", "ctrl-x": "space.new"},
+            "terminal": {"ctrl-shift-c": "terminal.copy"},
+        }
+        keys = os.path.join(app, "keys.json")
+        with open(keys, "w", encoding="utf-8") as f:
+            json.dump(propri, f, indent=2)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        dopo = json.load(open(keys, encoding="utf-8"))
+        self.assertEqual(dopo["global"]["ctrl-alt-shift-o"], "pannelli.posizione")
+        self.assertEqual(dopo["global"]["ctrl-alt-c"], "pannelli.scheda-terminale")
+        self.assertEqual(dopo["global"]["ctrl-alt-shift-p"], "app.palette", "a combination already bound keeps its action")
+        self.assertEqual(dopo["global"]["ctrl-shift-t"], "tab.new", "a combination already bound keeps its action")
+        self.assertEqual(dopo["global"]["ctrl-x"], "space.new")
+        self.assertEqual(dopo["terminal"], propri["terminal"])
+        self.assertNotIn("ctrl-alt-left", dopo["global"], "only the panels' keys are added")
+        testo = open(keys, encoding="utf-8").read()
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(keys, encoding="utf-8").read(), testo, "a second install changes nothing")
+
+    def test_installa_con_keys_json_non_valido_finisce_e_lo_lascia(self):
+        """A keys.json that is not JSON: no keys added, the file as it was, and the install goes to the end."""
+        d = tempfile.mkdtemp(prefix="pannelli-tasti-rotti-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        os.makedirs(app)
+        rotto = '{\n  "global": { "ctrl-x": "space.new", },\n}\n'
+        keys = os.path.join(app, "keys.json")
+        with open(keys, "w", encoding="utf-8") as f:
+            f.write(rotto)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("keys.json", r.stderr)
+        self.assertEqual(open(keys, encoding="utf-8").read(), rotto)
+        impostazioni = json.load(open(os.path.join(app, "settings.json")))
+        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+
+    def test_installa_con_sezione_non_oggetto_finisce_e_la_lascia(self):
+        """A keys.json section that is not an object: its keys are skipped, the others merged, the install ends."""
+        d = tempfile.mkdtemp(prefix="pannelli-tasti-sezione-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        os.makedirs(app)
+        keys = os.path.join(app, "keys.json")
+        with open(keys, "w", encoding="utf-8") as f:
+            json.dump({"global": [], "terminal": {"ctrl-shift-c": "terminal.copy"}}, f)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("'global' is not an object", r.stderr)
+        dopo = json.load(open(keys, encoding="utf-8"))
+        self.assertEqual(dopo["global"], [])
+        impostazioni = json.load(open(os.path.join(app, "settings.json")))
+        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):

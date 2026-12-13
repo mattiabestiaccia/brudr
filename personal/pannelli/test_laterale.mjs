@@ -1,4 +1,5 @@
-// test_laterale.mjs: the mods of brudr-verticale-2's sidebar (agenti, stato-icone) against a fake brudr.
+// test_laterale.mjs: the agenti mod of brudr-verticale-2's sidebar (and stato-icone, which stays in
+// the repository) against a fake brudr.
 //
 // Usage: node --test personal/pannelli/test_laterale.mjs
 //
@@ -13,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CHIAVI, MOTIVO, leggiAmbiente, sha256, impronta, improntaCasa, nomeLavoro, tipoLavoro, tipoAmbiente, classifica, coloreTipo, COLORI, TIPI,
-  taskDi, percorsoMeta, leggiMeta, tipoMeta,
+  taskDi, percorsoMeta, leggiMeta, tipoMeta, etichettaTipo, famiglia, iconaFamiglia, nomeFamiglia, ultimeRighe,
 } from "./mods/agenti/tipi.js";
 import { tastoPalette, dove, breve } from "./mods/stato-icone/dati.js";
 
@@ -68,7 +69,10 @@ test("the kind an environment names", () => {
   assert.equal(t({ CC_LAUNCHER: "cco" }, "claude"), "meta");
   assert.equal(t({ CLAUDE_CONFIG_DIR: `${CASA}/.config/firstmate/claude` }, "claude"), null, "office's profile without its launcher");
   assert.equal(t({ CODEX_HOME: `${CASA}/.codex-fm` }, "codex"), null);
-  assert.equal(t({}, "pi"), null, "Pi is never meta");
+  assert.equal(t({}, "pi"), "meta", "pim: Pi on the default profile");
+  assert.equal(t({ PI_CODING_AGENT_DIR: `${CASA}/.pi/agent` }, "pi"), "meta");
+  assert.equal(t({ PI_CODING_AGENT_DIR: `${CASA}/.pi-altro` }, "pi"), null);
+  assert.equal(t({}, "antigravity"), "meta", "agm: agy without agf's mark");
   assert.equal(t({}, null), null);
   assert.equal(t({ FM_TASK_ID: "x", CC_LAUNCHER: "ccf" }, "claude"), null, "a worker inherits ccf: its labels say what it is");
   assert.equal(t(null, "claude"), null, "not read: unknown");
@@ -113,7 +117,7 @@ function scenario() {
     ["t2", { CC_LAUNCHER: "ccf", FM_TASK_ID: "lavoro" }],
     ["t3", {}],
     ["t4", {}],
-    ["t5", {}],
+    ["t5", { PI_CODING_AGENT_DIR: `${CASA}/.pi-prova` }],
     ["vps/t7", {}],
     ["t8", {}],
   ]);
@@ -174,22 +178,43 @@ test("classifica: finished terminals don't count", () => {
   assert.equal(c.sotto.size, 0);
 });
 
-test("five distinct saturated colors: violet, orange, light blue, red, green", () => {
+test("the kinds' colors: meta red, first mate violet, worker orange (ship and scout), lounge green", () => {
   assert.deepEqual(Object.keys(COLORI), TIPI);
   const tema = new Proxy({}, { get: (_t, k) => String(k) });
   const scuri = TIPI.map((x) => coloreTipo(tema, x, true));
   const chiari = TIPI.map((x) => coloreTipo(tema, x, false));
-  assert.deepEqual(scuri, ["#c77dff", "#ff8c1a", "#3ec5ff", "#ff4d4d", "#40d97a"]);
-  assert.deepEqual(chiari, ["#7b2cbf", "#d9480f", "#0077b6", "#c9184a", "#0f8a2f"]);
-  assert.equal(new Set(scuri).size, 5);
-  assert.equal(new Set(chiari).size, 5);
+  assert.deepEqual(scuri, ["#c77dff", "#ff8c1a", "#ff8c1a", "#ff4d4d", "#40d97a"]);
+  assert.deepEqual(chiari, ["#7b2cbf", "#d9480f", "#d9480f", "#c9184a", "#0f8a2f"]);
+  assert.equal(new Set(scuri).size, 4, "the two workers alike");
+  assert.equal(new Set(chiari).size, 4);
   // Saturated: the strongest and weakest channels far apart.
   for (const c of [...scuri, ...chiari]) {
     const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
     assert.ok(Math.max(...v) - Math.min(...v) >= 120, c);
   }
-  assert.equal(coloreTipo(tema, "altro", true), null);
+  assert.equal(coloreTipo(tema, "altro", true), null, "a plain session: the caller's grey");
   assert.equal(coloreTipo(tema, undefined, true), null);
+  assert.equal(etichettaTipo("ship"), "worker ship");
+  assert.equal(etichettaTipo(undefined), "sessione classica");
+});
+
+test("an agent's family: a generic shape per family, a generic one for any other agent", () => {
+  assert.equal(famiglia({ key: "claude" }), "claude");
+  assert.equal(famiglia({ key: "antigravity" }), "antigravity");
+  assert.equal(famiglia({ key: "opencode", name: "OpenCode" }), "agente");
+  assert.equal(famiglia(null), "agente");
+  assert.equal(iconaFamiglia({ key: "codex" }), "mods/spazi/icone/famiglia-codex.svg");
+  assert.equal(nomeFamiglia({ key: "pi" }), "Pi");
+  assert.equal(nomeFamiglia({ key: "opencode", name: "OpenCode" }), "OpenCode");
+  for (const f of ["claude", "codex", "pi", "antigravity", "agente"]) {
+    assert.ok(fs.existsSync(path.join(QUI, "mods", "spazi", "icone", `famiglia-${f}.svg`)), f);
+  }
+});
+
+test("ultimeRighe: the last lines, without the empty ones at the end", () => {
+  assert.equal(ultimeRighe("a\nb\nc\n\n\n", 2), "b\nc");
+  assert.equal(ultimeRighe("a\nb", 5), "a\nb");
+  assert.equal(ultimeRighe(null, 3), "");
 });
 
 // ---- stato-icone/dati.js
@@ -238,7 +263,7 @@ export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");
 export const HoverCard = { new: (id) => globalThis.ELEMENTO("HoverCard", id) };`);
 const NOMI = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme", "shared", "setShared", "setAgentOrder", "openOverlay",
-  "closeOverlay", "props", "window", "layout", "exec", "home", "settings", "keys", "updates", "readTextFile"];
+  "closeOverlay", "props", "window", "layout", "exec", "hc", "home", "settings", "keys", "updates", "readTextFile", "notify"];
 pacchetto("herdr", NOMI.map((n) => `export const ${n} = (...a) => globalThis.FINTO.${n}(...a);`).join("\n"));
 globalThis.localStorage = { mem: new Map(), getItem(k) { return this.mem.get(k) ?? null; }, setItem(k, v) { this.mem.set(k, String(v)); }, removeItem(k) { this.mem.delete(k); } };
 
@@ -304,8 +329,10 @@ class Finto {
   setShared(k, v) { this.condivisi.set(k, v); return null; }
   setAgentOrder(a) { this.ordine = a; return null; }
   openOverlay(o) { this.overlay.push(o); return "ov1"; }
-  closeOverlay() { return null; }
+  closeOverlay(id) { (this.chiusi ??= []).push(id); return null; }
   props() { return this.proprieta; }
+  async hc(args) { (this.hcs ??= []).push(args); return this.lettura ?? { code: 1, stdout: "", stderr: "no" }; }
+  notify(n) { (this.notifiche ??= []).push(n); return null; }
   window() { return { platform: "linux", titlebar: "none", buttons: false }; }
   layout() { return { id: "root", type: "row", children: [{ id: "sidebar", type: "column", size: { px: this.sidebar }, children: [] }] }; }
   async exec(cmd, args, opts = {}) {
@@ -332,6 +359,7 @@ function contesto() {
   const cx = {
     attese,
     spawn(f) { const p = Promise.resolve().then(() => f(cx)); attese.add(p); p.finally(() => attese.delete(p)); },
+    write_to_clipboard(x) { cx.appunti = x; },
     notify() {},
     stop_propagation() {},
     timer: { every() {}, after() {} },
@@ -376,7 +404,7 @@ function brudrAgenti() {
     ambienti: {
       101: { CC_LAUNCHER: "ccf", CLAUDE_CONFIG_DIR: `${CASA}/.config/firstmate/claude` },
       102: { CC_LAUNCHER: "ccf", FM_TASK_ID: "lavoro" },
-      103: {}, 104: {}, 105: {}, 107: {},
+      103: {}, 104: {}, 105: { PI_CODING_AGENT_DIR: `${CASA}/.pi-prova` }, 107: {},
     },
   });
 }
@@ -397,7 +425,21 @@ function nomeRiga(riga) {
   return trova(riga);
 }
 
-test("agenti: workers under their first mate, names colored by kind, code and machine on every row", async () => {
+// A row's icon: the family's svg and its color (the session's kind).
+function iconaRiga(riga) {
+  const trova = (e) => {
+    if (!e || typeof e !== "object") return null;
+    if (e.tipo === "svg" && String(e.arg).startsWith("mods/spazi/icone/famiglia-")) return { icona: e.arg, colore: chiamata(e, "text_color")[0] };
+    for (const f of e.figli) {
+      const r = trova(el(f));
+      if (r) return r;
+    }
+    return null;
+  };
+  return trova(el(riga));
+}
+
+test("agenti: workers under their first mate, an icon colored by kind and a name, the rest in the tooltip", async () => {
   const b = brudrAgenti();
   globalThis.FINTO = b;
   b.condivisi.set("agenti.sort", "grouped");
@@ -408,17 +450,28 @@ test("agenti: workers under their first mate, names colored by kind, code and ma
   const righe = ids(albero).filter((i) => /^(ag-t|ag-vps|sub-)/.test(i));
   assert.deepEqual(righe, ["ag-t1", "sub-t2", "sub-t3", "ag-t4", "ag-t5", "ag-vps/t7"],
     "the ship and the scout under the first mate, as Herdr draws sub-agents; not on top");
-  const colori = Object.fromEntries(righe.map((i) => [i, nomeRiga(cerca(albero, i)).colore]));
-  assert.deepEqual(colori, { "ag-t1": "#c77dff", "sub-t2": "#ff8c1a", "sub-t3": "#3ec5ff", "ag-t4": "#ff4d4d", "ag-t5": "muted", "ag-vps/t7": "#ff4d4d" });
+  const colori = Object.fromEntries(righe.map((i) => [i, iconaRiga(cerca(albero, i)).colore]));
+  assert.deepEqual(colori, { "ag-t1": "#c77dff", "sub-t2": "#ff8c1a", "sub-t3": "#ff8c1a", "ag-t4": "#ff4d4d", "ag-t5": "dim", "ag-vps/t7": "#ff4d4d" });
+  assert.deepEqual(righe.map((i) => iconaRiga(cerca(albero, i)).icona.replace(/.*famiglia-|\.svg/g, "")), ["claude", "claude", "pi", "claude", "pi", "codex"]);
+  // Only the icon and the name: no code, machine, time or pin on the row.
+  for (const i of righe) {
+    const riga = cerca(albero, i);
+    assert.deepEqual(testi(riga).length, 1, `${i}: ${JSON.stringify(testi(riga))}`);
+    assert.ok(!ids(riga).some((x) => x.startsWith("pin-")), i);
+  }
+  // The kinds' colors go to the tabs in Spaces.
+  assert.deepEqual(b.condivisi.get("agenti.colori"), { t1: "#c77dff", t2: "#ff8c1a", t3: "#ff8c1a", t4: "#ff4d4d", "vps/t7": "#ff4d4d" });
   assert.equal(nomeRiga(cerca(albero, "sub-t2")).testo, "lavoro", "a worker's task id, not its program's name or its tab number");
   assert.deepEqual(b.letture.sort(), [[`${FM}/state/giro.meta`, null], [`${FM}/state/lavoro.meta`, null]], "each record read once");
   assert.equal(nomeRiga(cerca(albero, "sub-t3")).testo, "sc 🟦 t3-giro");
-  for (const [riga, codice, macchina] of [["ag-t1", "t1", "portatile"], ["sub-t2", "t2", "portatile"], ["ag-vps/t7", "t7", "vps"]]) {
-    const t = testi(cerca(albero, riga));
-    assert.ok(t.includes(codice) && t.includes(macchina), `${riga}: ${JSON.stringify(t)}`);
-  }
-  // The tree lines of a sub-agent row, as the shipped mod draws them.
-  assert.ok(cerca(albero, "fold-t1"), "the first mate's fold, as for sub-agents");
+  const tip = (riga) => chiamata(cerca(albero, riga), "tooltip")[0];
+  assert.equal(tip("ag-t1").split("\n")[1], "Claude · first mate · terminale t1");
+  assert.match(tip("ag-t1").split("\n")[2], /^portatile · al lavoro/);
+  assert.equal(tip("sub-t2").split("\n")[1], "Claude · worker ship · terminale t2");
+  assert.equal(tip("ag-t5").split("\n")[1], "Pi · sessione classica · terminale t5");
+  assert.match(tip("ag-vps/t7").split("\n")[2], /^vps · fermo/);
+  assert.match(tip("ag-t1"), /nascondi 2 worker/);
+  assert.ok(cerca(albero, "agent-fold-t1"), "the first mate's icon folds its workers");
   // Only the listed keys are read, from each agent's foreground process; the remote one on its machine.
   const grep = b.esecuzioni.filter(([c]) => c === "grep");
   assert.deepEqual(grep.map(([, a]) => a.slice(0, 4)), Array(grep.length).fill(["-a", "-z", "-E", MOTIVO]));
@@ -439,10 +492,10 @@ test("agenti: folding the first mate hides its workers", async () => {
   const cx = contesto();
   v.init(null, cx);
   let albero = await disegna(v, cx);
-  cerca(albero, "fold-t1").click(null, cx);
+  cerca(albero, "agent-fold-t1").click(null, cx);
   albero = await disegna(v, cx);
   assert.ok(!ids(albero).includes("sub-t2"));
-  assert.deepEqual(testi(cerca(albero, "fold-t1")), ["2"], "folded: how many");
+  assert.match(chiamata(cerca(albero, "ag-t1"), "tooltip")[0], /mostra 2 worker/, "folded: how many, in the tooltip");
 });
 
 test("agenti: Grouped by machine, beside Priority and Grouped by space", async () => {
@@ -482,9 +535,9 @@ test("agenti: without readable environments the first mate is found by its folde
   v.init(null, cx);
   const albero = await disegna(v, cx);
   assert.deepEqual(ids(albero).filter((i) => /^(ag-t|ag-vps|sub-)/.test(i)), ["ag-t1", "sub-t2", "sub-t3", "ag-t4", "ag-t5", "ag-vps/t7"]);
-  assert.equal(nomeRiga(cerca(albero, "ag-t4")).colore, "muted", "unknown: the normal color (an idle agent's)");
-  assert.equal(nomeRiga(cerca(albero, "ag-t1")).colore, "#c77dff");
-  assert.equal(nomeRiga(cerca(albero, "sub-t2")).colore, "#ff8c1a", "the worker's record, read from its first mate's home");
+  assert.equal(iconaRiga(cerca(albero, "ag-t4")).colore, "dim", "unknown: a plain session's grey");
+  assert.equal(iconaRiga(cerca(albero, "ag-t1")).colore, "#c77dff");
+  assert.equal(iconaRiga(cerca(albero, "sub-t2")).colore, "#ff8c1a", "the worker's record, read from its first mate's home");
 });
 
 test("stato-icone: two icons, each with its card", async () => {
@@ -541,6 +594,73 @@ test("agenti: on another machine (the Mac's first mate and workers) the record i
   const albero = await disegna(v, cx);
   assert.deepEqual(ids(albero).filter((i) => /^(ag-mac|sub-)/.test(i)).slice(0, 3), ["ag-mac/t1", "sub-mac/t2", "sub-mac/t3"]);
   assert.deepEqual(b.letture.sort(), [[`${FM}/state/giro.meta`, "mac"], [`${FM}/state/lavoro.meta`, "mac"]]);
-  assert.equal(nomeRiga(cerca(albero, "sub-mac/t2")).colore, "#ff8c1a");
-  assert.equal(nomeRiga(cerca(albero, "sub-mac/t3")).colore, "#3ec5ff", "the remote tab's name");
+  assert.equal(iconaRiga(cerca(albero, "sub-mac/t2")).colore, "#ff8c1a");
+  assert.equal(iconaRiga(cerca(albero, "sub-mac/t3")).colore, "#ff8c1a", "the remote tab's name");
+});
+
+test("agenti: right-click on a row opens the agent's menu; its entries", async () => {
+  const b = brudrAgenti();
+  globalThis.FINTO = b;
+  b.condivisi.set("agenti.sort", "grouped");
+  const v = new Agenti();
+  const cx = contesto();
+  v.init(null, cx);
+  const albero = await disegna(v, cx);
+  const destro = cerca(albero, "ag-t4").chiamate.find((c) => c[0] === "on_mouse_down");
+  assert.equal(destro[1], "right");
+  // The fake records "f" for the handler: call the mod's menu directly, as the handler does.
+  v.menu(b.agenti.find((a) => a.address === "t4"));
+  const o = b.overlay.at(-1);
+  assert.deepEqual([o.mod, o.kind, o.props], ["agenti", "popup", { menuAgente: { address: "t4", pane: "p-t4", tab: "tab-t4" } }]);
+
+  const menu = new Agenti();
+  b.proprieta = { overlay: "ov9", menuAgente: o.props.menuAgente };
+  menu.init(null, contesto());
+  const c2 = contesto();
+  let m = menu.render(c2);
+  assert.deepEqual(ids(m), ["menu-agente", "agente-vai", "agente-rinomina", "agente-copia", "agente-cartella", "agente-fissa", "agente-chiudi"]);
+  assert.ok(!testi(m).some((x) => /Sposta/.test(x)), "no Move to another tab");
+  cerca(m, "agente-vai").click();
+  cerca(m, "agente-rinomina").click();
+  cerca(m, "agente-fissa").click();
+  assert.deepEqual(b.comandi.slice(-3), [["pane.focus", { pane: "p-t4" }], ["tab.rename", { id: "tab-t4" }], ["terminal.pin", { terminal: "t4", pinned: true }]]);
+  // The folder opens on this computer.
+  cerca(m, "agente-cartella").click();
+  assert.deepEqual(b.esecuzioni.at(-1).slice(0, 2), ["xdg-open", [`${CASA}/vibes`]]);
+  // Close asks first, with the shipped confirm dialog.
+  cerca(m, "agente-chiudi").click();
+  assert.deepEqual(b.overlay.at(-1).props.command, { name: "terminal.kill", args: { terminal: "t4" } });
+  assert.equal(b.overlay.at(-1).mod, "confirm");
+  // Copy: hc read, the last lines to the clipboard, then the popup closes.
+  b.lettura = { code: 0, stdout: Array.from({ length: 100 }, (_, i) => `riga ${i}`).join("\n") + "\n\n", stderr: "" };
+  b.chiusi = [];
+  cerca(m, "agente-copia").click(null, c2);
+  await Promise.allSettled([...c2.attese]);
+  assert.deepEqual(b.hcs.at(-1), ["read", "t4", "--lines", "60"]);
+  assert.equal(c2.appunti.split("\n").length, 60);
+  assert.equal(c2.appunti.split("\n").at(-1), "riga 99");
+  assert.deepEqual(b.chiusi, ["ov9"]);
+  // Another machine's agent: no folder to open here.
+  b.proprieta = { overlay: "ov9", menuAgente: { address: "vps/t7" } };
+  m = menu.render(contesto());
+  assert.equal(cerca(m, "agente-cartella").click, null);
+});
+
+test("agenti: on the sidebar's rail only the icons, the names in the tooltips", async () => {
+  const b = brudrAgenti();
+  b.sidebar = 44;
+  globalThis.FINTO = b;
+  b.condivisi.set("agenti.sort", "grouped");
+  const v = new Agenti();
+  const cx = contesto();
+  v.init(null, cx);
+  const albero = await disegna(v, cx);
+  const righe = ids(albero).filter((i) => /^(ag-t|ag-vps|sub-)/.test(i));
+  assert.deepEqual(righe, ["ag-t1", "ag-t4", "ag-t5", "ag-t2", "ag-t3", "ag-vps/t7"], "on the rail the workers are icons of their own, as before");
+  for (const i of righe) {
+    assert.deepEqual(testi(cerca(albero, i)), [], `${i}: no name`);
+    assert.ok(iconaRiga(cerca(albero, i)), `${i}: its icon`);
+  }
+  assert.match(chiamata(cerca(albero, "ag-t1"), "tooltip")[0], /first mate/);
+  assert.ok(!ids(albero).includes("ag-sort"), "no header on the rail");
 });

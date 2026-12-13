@@ -239,6 +239,14 @@ class Puri(unittest.TestCase):
         self.assertEqual(len(W["controlla"]({}, ci)), 1)
         self.assertEqual(W["controlla"]({"HYPRLAND_INSTANCE_SIGNATURE": "x"}, lambda n: None), ["hyprctl", "chromium"])
 
+    def test_comando_app(self):
+        ci = lambda nome: "/bin/" + nome
+        self.assertEqual(W["comando_app"]({"BRUDR_APP_CLI": "/x/brudr"}, os.getpid(), ci), "/x/brudr")
+        self.assertEqual(W["comando_app"]({}, os.getpid(), ci), "/bin/brudr")
+        # Not in PATH: the running app's own binary (here, this Python), or nothing for a gone process.
+        self.assertEqual(W["comando_app"]({}, os.getpid(), lambda n: None), os.path.realpath(sys.executable))
+        self.assertIsNone(W["comando_app"]({}, 2 ** 31, lambda n: None))
+
 
 class ConFinti(unittest.TestCase):
     """The helper as brudr runs it, against the fakes."""
@@ -385,6 +393,46 @@ class ConFinti(unittest.TestCase):
         p.stdin.close()
         self.assertEqual(p.wait(10), 0)
         self.assertTrue(attendi(lambda: "finito" in self.log("chromium.log")))
+
+    def finto_brudr(self):
+        """A fake app command that writes its arguments, one line per call."""
+        cli = os.path.join(self.bin, "brudr-finto")
+        with open(cli, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport json, os, sys\n"
+                    "open(os.path.join(os.environ['FINTO_DIR'], 'brudr.log'), 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        os.chmod(cli, 0o755)
+        return cli
+
+    def test_chromium_chiuso_a_mano_chiude_il_pannello(self):
+        p = self.avvia(BRUDR_APP_CLI=self.finto_brudr())
+        self.manda(p, op="show", id="browser", url="https://example.org/", rect=[0, 0, 300, 400], window=[1200, 800])
+        self.assertTrue(attendi(lambda: (self.finestra("0xc1") or {}).get("floating")), "placed over the block")
+        # Mattia closes Chromium's window with its own x: the window leaves Hyprland's clients.
+        with self.clients_bloccati() as c:
+            c[:] = [x for x in c if x["address"] != "0xc1"]
+        self.assertTrue(attendi(lambda: self.log("brudr.log")), p.stderr.read() if p.poll() is not None else "")
+        self.assertEqual([json.loads(r) for r in self.log("brudr.log")], [["do", "layout.hide", '{"id": "panel"}']])
+        # brudr hides the block; the next show opens a new window, and the panel stays.
+        self.manda(p, op="hide", id="browser")
+        self.manda(p, op="show", id="browser", url="https://example.org/", rect=[0, 0, 300, 400], window=[1200, 800])
+        self.assertTrue(attendi(lambda: len([c for c in self.clients() if c["pid"] != BRUDR_PID]) == 1))
+        time.sleep(1.5)
+        self.assertEqual(len(self.log("brudr.log")), 1, "one hide per close by hand")
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
+
+    def test_finestra_nascosta_chiusa_non_tocca_il_pannello(self):
+        p = self.avvia(BRUDR_APP_CLI=self.finto_brudr())
+        self.manda(p, op="show", id="browser", url="https://example.org/", rect=[0, 0, 300, 400], window=[1200, 800])
+        self.assertTrue(attendi(lambda: (self.finestra("0xc1") or {}).get("floating")), "placed over the block")
+        self.manda(p, op="hide", id="browser")
+        self.assertTrue(attendi(lambda: self.finestra("0xc1")["workspace"]["name"] == "special:brudr-web"))
+        with self.clients_bloccati() as c:
+            c[:] = [x for x in c if x["address"] != "0xc1"]
+        time.sleep(2.5)
+        self.assertEqual(self.log("brudr.log"), [], "another panel is shown: brudr's panel stays as it is")
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
 
     def test_url_nuovo_nuova_finestra(self):
         p = self.avvia()

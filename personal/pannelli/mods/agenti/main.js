@@ -1,22 +1,27 @@
 // agenti: the Agents list of the brudr-verticale-2 layout.
 //
 // A copy of Herdr's `agents` mod (defaults/mods/agents, not changed: the app replaces its
-// shipped mods on start), with four changes:
+// shipped mods on start), with these changes:
 // - firstmate's workers sit under their first mate, drawn as Herdr draws sub-agents (the tree
 //   lines, the fold): tipi.js says which terminal is whose, from signs that exist today;
-// - each session shows its agent's icon, its name, its terminal's code (t4t) and its machine;
-// - the name is colored by the session's kind: first mate, worker ship, worker scout, meta,
-//   lounge (tipi.js COLORI, theme colors); any other session keeps the normal color;
+// - each row shows only an icon and a name (12 December 2026): the icon says the agent's family
+//   (Claude, Codex, Pi, Antigravity: generic shapes), its color the session's kind (meta red, first
+//   mate violet, worker orange, a plain session grey: tipi.js COLORI); the terminal's code, the
+//   machine, since when and the state are in the tooltip;
+// - right-click on a row: the agent's menu (a popup of this mod, props.menuAgente): go to its
+//   terminal, rename, copy its last lines, open its folder, pin, close the session (asks first);
+// - the kinds' colors go to the spazi mod (shared agenti.colori), which colors the tabs the same;
 // - a third way to list them, Grouped by machine, beside Priority and Grouped by space.
 // The kind needs a few environment variables of each agent's process (tipi.js CHIAVI): they
 // are read once per process with `grep -z` on /proc/<pid>/environ, only those keys.
 // A worker's kind comes from its task's record in its first mate's home (tipi.js), read once.
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, home, settings, readTextFile } from "herdr";
-import { classifica, coloreTipo, codiceDi, macchinaDi, leggiAmbiente, leggiMeta, MOTIVO } from "./tipi.js";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, exec, hc, home, settings, readTextFile, notify, window } from "herdr";
+import { classifica, coloreTipo, codiceDi, macchinaDi, cartellaDi, leggiAmbiente, leggiMeta, MOTIVO, etichettaTipo, iconaFamiglia, nomeFamiglia, ultimeRighe } from "./tipi.js";
 
 const RILEGGI_MS = 30000; // a record not found yet is read again after this
+const RIGHE = 60; // "Copy the last lines": how many
 
 const SORT = "agenti.sort"; // not the shipped mod's key: brudr-verticale keeps its own choice
 
@@ -32,14 +37,7 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
-}
+// The rail's toggle is at the top of the sidebar now, in the spazi mod.
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
@@ -86,15 +84,9 @@ function duration(ms) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-// The agent's icon from the app's program table: a one-color glyph or a picture.
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
-
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.sortMenu) return;
+    if (props()?.sortMenu || props()?.menuAgente) return;
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
@@ -166,9 +158,18 @@ export default class Agents extends View {
     }
   }
 
-  // The name's color for a session's kind, or the normal one.
+  // The color of a session's kind, or the normal one (a plain session: grey).
   colore(t, address, normale) {
     return coloreTipo(t, this.info?.tipi.get(address), this.scuro) ?? normale;
+  }
+
+  // Every kind's color, for the tabs in the spazi mod (shared agenti.colori); set only on a change.
+  pubblicaColori(t) {
+    const valore = Object.fromEntries([...(this.info?.tipi ?? new Map())].map(([a, tipo]) => [a, coloreTipo(t, tipo, this.scuro)]).filter(([, c]) => c));
+    const testo = JSON.stringify(valore);
+    if (testo === this.colori) return;
+    this.colori = testo;
+    setShared("agenti.colori", valore);
   }
 
   // Its machine: another machine by name, this one by its host name.
@@ -176,11 +177,24 @@ export default class Agents extends View {
     return macchinaDi({ address }) ?? this.host ?? "This computer";
   }
 
-  // The terminal's code and machine, small and dim, as the shipped row shows a remote machine.
-  dove(t, address) {
-    return h_flex().flex_none().gap(5).items_center().text_size(10).text_color(t.dim)
-      .child(div().flex_none().child(codiceDi({ address })))
-      .child(div().flex_none().max_w(72).truncate().child(this.macchina(address)));
+  // The row's icon: the family's shape in the kind's color.
+  icona(t, program, address, size) {
+    return svg(iconaFamiglia(program)).size(size).flex_none().text_color(this.colore(t, address, t.dim));
+  }
+
+  // Everything a row no longer shows: family and kind, terminal, machine, since when, state.
+  suggerimento(nome, program, address, status, quando, now) {
+    const stato = { working: "al lavoro", blocked: "ti aspetta", done: "finito", idle: "fermo" }[status] ?? status ?? "";
+    return [
+      nome,
+      `${nomeFamiglia(program)} · ${etichettaTipo(this.info?.tipi.get(address))} · terminale ${codiceDi({ address })}`,
+      [this.macchina(address), stato, quando ? `da ${duration(now - quando)}` : ""].filter(Boolean).join(" · "),
+    ].join("\n");
+  }
+
+  // Right-click on a row: this mod's menu for that agent.
+  menu(a) {
+    openOverlay({ mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: a.address, pane: a.pane ?? null, tab: a.tab ?? null } } });
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -254,6 +268,56 @@ export default class Agents extends View {
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
   }
 
+  // The agent's menu (props.menuAgente: { address, pane?, tab? }), opened by a right-click on its
+  // row here or on its tab in Spaces. "Move to another tab" waits for a command of the app.
+  menuAgente(t) {
+    const { overlay, menuAgente: m } = props();
+    const address = m.address;
+    const rec = terminals().find((x) => x.address === address) ?? null;
+    const agente = agents().find((x) => x.address === address) ?? null;
+    const pane = m.pane ?? agente?.pane ?? null, tab = m.tab ?? agente?.tab ?? null;
+    const remota = macchinaDi({ address });
+    const cartella = cartellaDi(rec);
+    const pinned = Boolean(agente?.pinned ?? rec?.labels?.["herdr.pinned"]);
+    const chiudi = () => closeOverlay(overlay);
+    const voce = (id, testo, azione, { attiva = true, colore = t.foreground } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
+      .text_color(attiva ? colore : t.dim)
+      .when(attiva, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione))
+      .child(div().flex_1().min_w(0).truncate().child(testo));
+    const titolo = [rec?.program ? nomeFamiglia(rec.program) : null, `terminale ${codiceDi({ address })}`, remota].filter(Boolean).join(" · ");
+    return v_flex().id("menu-agente").w_full().p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(titolo))
+      .child(voce("agente-vai", "Vai al terminale", () => { chiudi(); run("pane.focus", pane ? { pane } : { terminal: address }); }))
+      .child(voce("agente-rinomina", "Rinomina", () => { chiudi(); run("tab.rename", { id: tab }); }, { attiva: Boolean(tab) }))
+      .child(voce("agente-copia", "Copia le ultime righe", (_e, cx) => {
+        // The popup stays open until the text is copied: closing it would stop this task.
+        cx.spawn(async (cx) => {
+          const r = await hc(["read", address, "--lines", String(RIGHE)]).catch((e) => ({ code: 1, stderr: String(e) }));
+          if (r?.code === 0) {
+            const testo = ultimeRighe(r.stdout, RIGHE);
+            cx.write_to_clipboard(testo);
+            notify({ title: "Agents", body: `Copiate ${testo ? testo.split("\n").length : 0} righe di ${codiceDi({ address })}`, level: "success", timeout: 3000 });
+          } else notify({ title: "Agents", body: `Righe non lette: ${(r?.stderr || "hc read failed").trim().slice(0, 160)}`, level: "error" });
+          chiudi();
+        });
+      }))
+      // A folder here opens in the system's file manager; another machine's folder isn't on this screen.
+      .child(voce("agente-cartella", "Apri la cartella", () => {
+        chiudi();
+        exec(window()?.platform === "macos" ? "open" : "xdg-open", [cartella]).catch(() => null);
+      }, { attiva: Boolean(cartella) && !remota }))
+      .child(voce("agente-fissa", pinned ? "Togli da in cima" : "Fissa in cima", () => { chiudi(); run("terminal.pin", { terminal: address, pinned: !pinned }); }))
+      .child(div().h(1).mx(4).my(4).bg(t.border))
+      .child(voce("agente-chiudi", "Chiudi la sessione…", () => {
+        chiudi();
+        openOverlay({ mod: "confirm", kind: "dialog", width: 380, height: 170, props: {
+          title: "Chiudere la sessione?",
+          detail: `Il terminale ${address} finisce, con l'agente che ci gira. Non si annulla.`,
+          command: { name: "terminal.kill", args: { terminal: address } },
+        } });
+      }, { colore: t.blocked }));
+  }
+
   peek(addr) {
     run("terminal.peek", { terminal: addr });
   }
@@ -276,7 +340,6 @@ export default class Agents extends View {
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
-    const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     const nome = this.info?.nomi.get(k.address) || k.name || k.template || k.program?.name || k.address;
     return h_flex()
@@ -291,14 +354,14 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
+      .tooltip(this.suggerimento(nome, k.program, k.address, st, this.changed[k.address]?.at, Date.now()))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_mouse_down("right", () => this.menu({ address: k.address }))
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
-      .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(this.colore(t, k.address, on ? t.foreground : t.muted)).child(nome))
-      .child(this.dove(t, k.address).mx(6))
-      .child(this.status(t, { status: st }, compact));
+      .child(div().mr(8).child(this.icona(t, k.program, k.address, 14)))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(nome));
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
@@ -315,6 +378,7 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.menuAgente) return this.menuAgente(t);
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
@@ -322,6 +386,7 @@ export default class Agents extends View {
     const all = terminals();
     this.leggiAmbienti(cx, all);
     this.classifica(all);
+    this.pubblicaColori(t);
     this.leggiMete(cx);
     this.migratePins(all);
     const shown = focused()?.agent;
@@ -352,32 +417,6 @@ export default class Agents extends View {
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
     };
 
-    // The fold chevron; folded, the count too, colored by the most urgent one.
-    const fold = (a, subs) => {
-      const sts = subs.map((s) => kidStatus(s.t, this.listed));
-      const top = sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
-      const open = !this.folded.has(a.address);
-      return div()
-        .id(`fold-${a.address}`)
-        .h(18)
-        .px(3)
-        .gap(3)
-        .flex()
-        .items_center()
-        .rounded(4)
-        .text_size(11)
-        .text_color(open ? t.dim : (t[top] ?? t.dim))
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          open ? this.folded.add(a.address) : this.folded.delete(a.address);
-          cx.notify();
-        })
-        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
-        .when(!open, (el) => el.child(String(subs.length)));
-    };
-
     // A row reads "space \u00b7 detail": the detail is a tab someone named or the
     // agent's own title, never an automatic tab number unless two rows would
     // otherwise read the same.
@@ -397,50 +436,47 @@ export default class Agents extends View {
       if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
     }
 
+    // A row: the icon (the family's shape in the kind's color) and the name, nothing else; the rest
+    // is in the tooltip. A click on the icon of a first mate folds its workers.
     const row = (a, i, subs = []) => {
-      const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
+      const when = this.since(a);
+      const idle = a.status === "idle" && !a.focused;
+      // Under a space header the space goes without saying; an automatic tab number says nothing.
+      // Without a space header above (priority, machine, pinned) the row names its space.
+      // The row shows the session's name only; the space, when no space header says it, is in the tooltip.
+      const full = byPriority || byMachine || a.pinned;
+      const name = more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const where = full && a.space_name ? `${a.space_name} \u00b7 ${name}` : name;
+      const folded = this.folded.has(a.address);
+      const tip = this.suggerimento(where, a.program, a.address, a.status, when, now)
+        + (subs.length ? `\n${folded ? "Clic sull'icona: mostra" : "Clic sull'icona: nascondi"} ${subs.length} worker` : "");
+      const pic = div().id(`agent-fold-${a.address}`).flex_none()
+        .when(subs.length > 0, el => el.on_click((_e, cx) => {
+          cx.stop_propagation();
+          folded ? this.folded.delete(a.address) : this.folded.add(a.address);
+          cx.notify();
+        }))
+        .child(this.icona(t, a.program, a.address, collapsed ? 16 : 15));
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
           .h(26)
-          .px(8)
           .flex_none()
+          .justify_center()
           .items_center()
-          .gap(4)
+          .rounded(6)
+          .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
+          .tooltip(tip)
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+          .on_mouse_down("right", () => this.menu(a))
+          .child(pic);
       }
-      const when = this.since(a);
-      const idle = a.status === "idle" && !a.focused;
-      const isPinned = a.pinned;
-      const pin = div()
-        .id(`pin-${a.address}`)
-        .flex_none()
-        .p(2)
-        .rounded(4)
-        .text_color(t.dim)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(isPinned ? "Unpin" : "Pin to the top")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          run("terminal.pin", { terminal: a.address, pinned: !isPinned });
-          // The row moves away from under the pointer, and no hover-out comes.
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || byMachine || isPinned;
-      const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
-        .h(30)
+        .h(28)
         .flex_none()
         .rounded(8)
         .items_center()
@@ -448,27 +484,11 @@ export default class Agents extends View {
         .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
-        .on_hover((on, cx) => {
-          if (on) this.hovered = a.address;
-          else if (this.hovered === a.address) this.hovered = null;
-          cx.notify();
-        })
+        .tooltip(tip)
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
-          .when(subs.length > 0, el => el.on_click((_e, cx) => {
-            cx.stop_propagation();
-            this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
-            cx.notify();
-          })).child(pic)))
-        .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(this.colore(t, a.address, idle ? t.muted : t.foreground)).child(name))
-          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
-        // Every session says its terminal's code and its machine (`vps/t7`: t7 on vps).
-        .child(this.dove(t, a.address))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+        .on_mouse_down("right", () => this.menu(a))
+        .child(pic)
+        .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
@@ -545,23 +565,6 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
-      .when(collapsed, (el) =>
-        el.child(
-          h_flex()
-            .h(28)
-            .items_center()
-            .justify_center()
-            .child(
-              div()
-                .id("collapse")
-                .text_size(13)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(toggleSidebar)
-                .child("»"),
-            ),
-        ),
-      );
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows));
   }
 }

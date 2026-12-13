@@ -82,6 +82,8 @@
     "ctrl-alt-x": "pane.close",
     "ctrl-alt-shift-x": "tab.close",
     "ctrl-alt-shift-t": "tab.rename",
+    "ctrl-alt-shift-p": "pannelli.variante",
+    "ctrl-alt-shift-o": "pannelli.posizione",
     "ctrl-alt-=": {
       "command": "pane.resize",
       "args": {
@@ -93,7 +95,23 @@
       "args": {
         "width": 0.75
       }
-    }
+    },
+    "alt-shift-1": "pannelli.pannello-files",
+    "alt-!": "pannelli.pannello-files",
+    "alt-shift-2": "pannelli.pannello-neovim",
+    "alt-\"": "pannelli.pannello-neovim",
+    "alt-shift-3": "pannelli.pannello-changes",
+    "alt-£": "pannelli.pannello-changes",
+    "alt-shift-4": "pannelli.pannello-revisioni",
+    "alt-$": "pannelli.pannello-revisioni",
+    "alt-shift-5": "pannelli.pannello-quota",
+    "alt-%": "pannelli.pannello-quota",
+    "alt-shift-6": "pannelli.pannello-tasti",
+    "alt-&": "pannelli.pannello-tasti",
+    "alt-shift-7": "pannelli.pannello-privato",
+    "alt-/": "pannelli.pannello-privato",
+    "alt-shift-8": "pannelli.pannello-browser",
+    "alt-(": "pannelli.pannello-browser"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

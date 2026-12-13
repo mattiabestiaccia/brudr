@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { SCHEDE, LATO, PIOGGIA, PIOGGIA_LINUX, pioggiaDi, schedaDi, apriScheda } from "./mods/pannelli/schede.js";
+import { SCHEDE, SCHEDE_LINUX, schedePer, LATO, PIOGGIA, PIOGGIA_LINUX, pioggiaDi, schedaDi, apriScheda } from "./mods/pannelli/schede.js";
 
 const LARGHEZZA = 1000;
 
@@ -240,4 +240,13 @@ test("PIOGGIA_LINUX runs drift when present and always execs login SHELL", { ski
   });
   assert.equal(r3.status, 0, r3.stderr);
   assert.equal(r3.stdout, "fallback-ok");
+});
+
+test("schede: Omarchy offers its own launchers, the Mac its own", () => {
+  // The launchers on Omarchy (agents-kit, ruoli-dei-profili): meta ccm gptm pim agm, office ccf pif agf.
+  assert.deepEqual(schedePer("linux").map((s) => s.id), ["terminale", "ccm", "gptm", "pim", "agm", "ccf", "pif", "agf"]);
+  assert.equal(schedePer("macos"), SCHEDE);
+  assert.equal(schedaDi("scheda-agm", "linux")?.argv?.[0], "agm");
+  assert.equal(schedaDi("scheda-ccb", "linux"), null, "no ccb on Omarchy");
+  assert.equal(schedaDi("scheda-ccb")?.argv?.[0], "ccb");
 });

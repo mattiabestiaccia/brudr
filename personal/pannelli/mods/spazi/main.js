@@ -1,17 +1,28 @@
 // spazi: the Spaces list of brudr-verticale-2, a copy of the shipped `spaces` mod (which stays as
-// it is) with one change: a machine Omarchy or a Mac shows its logo, in its color, in place of the
-// monitor or server icon, and its name in that color (macchine.js: the map, and how a machine is
-// recognized). Any other machine looks as in `spaces`.
+// it is). It is the sidebar's one list of places (the Schede section is gone, 12 December 2026):
+// - under each machine (always, with this computer's real name), Omarchy and the Mac with their
+//   logo and their name in their color (macchine.js); the machine you work on (the active space's)
+//   has a dot after its name, not a color of its own;
+// - each space with an icon in its color (not its initial), and under it its tabs, each with the
+//   icon of its agent's family colored by the session's kind (the agenti mod publishes the colors)
+//   or a terminal icon (scelte.js); a click on a tab shows it, the shown ones are marked;
+// - right-click on a space or a tab without an agent: its menu (a popup of this mod,
+//   props.menuSpazio): "Icona e colore" opens the picker (props.selettore), then the shipped
+//   actions in one list (scelte.js vociMenu); on an agent's tab: the agent's menu of the agenti mod;
+// - the arrow in the header narrows the sidebar to its rail and widens it back; on the rail only
+//   icons and colors, names in tooltips.
+// It publishes each machine's name, logo and color (shared spazi.macchine) for the sidebar's foot.
 //
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
+// grouped by machine. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
+import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
+import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -24,6 +35,16 @@ function find(node, id) {
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+
+// To the rail (on macOS wide enough for the traffic lights), or back to the width it had: the
+// agenti mod's toggle, moved to the top of the sidebar.
+function toggleSidebar() {
+  const width = find(layout(), "sidebar")?.size?.px;
+  if (!narrow()) setShared("sidebar.width", width);
+  // Mods edited before the rail went by width still read the flag.
+  setShared("sidebar.collapsed", !narrow());
+  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
+}
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -55,6 +76,16 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
+    if (props()?.selettore || props()?.menuSpazio) return; // a popup: no list to keep
+    this.host = null; // this computer's name, for its header
+    cx.spawn(async (cx) => {
+      const r = await exec("uname", ["-n"], { timeout: 5000 }).catch(() => null);
+      const nome = r?.code === 0 ? r.stdout.trim() : "";
+      if (nome) {
+        this.host = nome.split(".")[0];
+        cx.notify();
+      }
+    });
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -282,9 +313,86 @@ export default class Spaces extends View {
     });
   }
 
+  // Right-click on a space: its menu (props.menuSpazio), the picker of icon and color first, then
+  // the shipped actions, all in one list (Mattia, 13 December 2026).
   menu(w) {
-    // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    const g = this.git?.[where(w, panes())];
+    const git = g ? (g.linked ? "linked" : "main") : null;
+    this.apriMenu({ tipo: "spazio", id: w.id, nome: w.name, git, cartella: place(w, panes()) || null, remota: Boolean(w.machine) });
+  }
+
+  // Right-click on a tab: an agent's tab gets the agent's menu (agenti), any other the tab's menu.
+  menuScheda(w, c, a) {
+    if (a.agente) {
+      openOverlay({ mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: a.agente, tab: c.id } } });
+      return;
+    }
+    this.apriMenu({ tipo: "scheda", id: c.id, space: w.id, nome: a.nome });
+  }
+
+  apriMenu(m) {
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m, shared(ELENCO_SCHEDE))), props: { menuSpazio: m } });
+  }
+
+  // The menu popup (props.menuSpazio): a row that opens the picker, then the actions.
+  menuSpazio(t) {
+    const { overlay, menuSpazio: m } = props();
+    const chiudi = () => closeOverlay(overlay);
+    const voce = (id, testo, azione, colore = t.foreground) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
+      .text_color(colore).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione)
+      .child(div().flex_1().min_w(0).truncate().child(testo));
+    const picker = voce("menu-picker", "Icona e colore", () => {
+      chiudi();
+      const { git: _git, cartella: _c, remota: _r, ...s } = m;
+      openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 244, props: { selettore: s } });
+    }).child(div().text_color(t.dim).child("\u203a"));
+    const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
+    const azioni = vociMenu(m, shared(ELENCO_SCHEDE)).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {
+      const [, , comando, argomenti] = v;
+      if (comando === "copia") cx?.write_to_clipboard(argomenti.testo);
+      chiudi();
+      if (comando === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(argomenti.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: argomenti });
+      else if (comando === "scheda") {
+        // The pannelli mod opens the new tab in the active space.
+        run("space.select", { id: argomenti.space });
+        run(`pannelli.scheda-${argomenti.scheda}`);
+      } else if (comando === "apri") exec(window()?.platform === "macos" ? "open" : "xdg-open", [argomenti.cartella]).catch(() => null);
+      else if (comando !== "copia") run(comando, argomenti);
+    }, v[0] === "chiudi" ? (t.ansi1 ?? t.foreground) : t.foreground));
+    return v_flex().id("menu-spazio").w_full().p(5).bg(t.popover).text_size(12.5)
+      .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(`${m.tipo === "spazio" ? "Spazio" : "Terminale"} ${m.nome ?? ""}`.trim()))
+      .child(picker)
+      .child(div().h(1).mx(4).my(4).bg(t.border))
+      .children(azioni);
+  }
+
+  // The picker popup (props.selettore): icons and colors of a space or a tab.
+  selettore(t) {
+    const { overlay, selettore: s } = props();
+    const chiudi = () => closeOverlay(overlay);
+    const spazio = s.tipo === "spazio";
+    const scegli = (cambio) => {
+      if (spazio) {
+        if (cambio.icona) setShared(CHIAVE_ICONE, conIcona(shared(CHIAVE_ICONE), s.id, cambio.icona));
+        if (cambio.colore) {
+          setShared("space.colors", { ...(shared("space.colors") ?? {}), [s.id]: cambio.colore });
+          setShared(CHIAVE_COLORI, conColore(shared(CHIAVE_COLORI), s.id, cambio.colore));
+        }
+      } else setShared(CHIAVE_SCHEDE, conScelta(shared(CHIAVE_SCHEDE), s.id, cambio));
+      chiudi();
+    };
+    const cella = (id, el) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(5).bg(t.raised)
+      .cursor_pointer().hover((x) => x.bg(t.hover)).child(el);
+    const titolo = (testo) => div().px(6).pt(4).pb(2).text_size(11).text_color(t.dim).child(testo);
+    return v_flex().id("selettore").w_full().p(5).bg(t.popover).text_size(12.5)
+      .child(div().px(6).pb(2).truncate().text_color(t.foreground).font_medium().child(`${spazio ? "Spazio" : "Terminale"} ${s.nome ?? ""}`.trim()))
+      .child(titolo("Icona"))
+      .child(h_flex().id("selettore-icone").flex_wrap().gap(4).px(4)
+        .children(ICONE.map((n) => cella(`icona-${n}`, svg(percorsoIcona(n)).size(14).flex_none().text_color(t.foreground))
+          .on_click(() => scegli({ icona: n })))))
+      .child(titolo("Colore"))
+      .child(h_flex().id("selettore-colori").flex_wrap().gap(4).px(4)
+        .children(COLORI.map((c) => cella(`colore-${c}`, div().size(16).rounded(8).bg(c)).on_click(() => scegli({ colore: c })))));
   }
 
   orderingDue(now) {
@@ -332,10 +440,26 @@ export default class Spaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
-  // The rows, under a header per machine once one isn't this computer.
+  // Each machine's name, logo and color ("" for this computer): its header here, and the sidebar's
+  // foot (pannelli, props.piede) through shared spazi.macchine.
+  macchina(m) {
+    const marchio = aspetto(this.sistemi[m ?? ""], m);
+    return { nome: m ?? this.host ?? "This computer", logo: marchio?.logo ?? null, colore: marchio?.colore ?? null };
+  }
+
+  pubblica(nomi) {
+    const valore = Object.fromEntries(nomi.map((m) => [m ?? "", this.macchina(m)]));
+    const testo = JSON.stringify(valore);
+    if (testo === this.pubblicato) return;
+    this.pubblicato = testo;
+    setShared("spazi.macchine", valore);
+  }
+
+  // The rows, under a header per machine (this computer's too, with its real name).
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
+    const ps = panes();
+    const draw = (r) => (collapsed ? this.compact(r, t, ps) : this.row(r, t, ps));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
@@ -343,8 +467,10 @@ export default class Spaces extends View {
         || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : rows.map(draw);
     const machineNames = [null, ...remote];
+    this.pubblica(machineNames);
+    // The machine you work on: the active space's.
+    const qui = spaces().find((s) => s.active)?.machine ?? null;
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
@@ -353,11 +479,15 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const marchio = aspetto(this.sistemi[m ?? ""], m);
-      const icon = marchio ? image(marchio.logo).w(13).h(13).flex_none() : svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
+      const { nome, logo, colore } = this.macchina(m);
+      const lavori = qui === m;
+      const icon = logo ? image(logo).w(13).h(13).flex_none() : svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const pallino = div().size(5).rounded(3).flex_none().bg(t.foreground);
+      const stato = m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : nome;
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(collapsed, el => el.relative().mt(4).w(RAIL_CELL).justify_center().rounded(6)
+          .tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : lavori ? `${stato} · la macchina su cui lavori` : stato))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -366,8 +496,11 @@ export default class Spaces extends View {
           cx.notify();
         })
         .when(!collapsed, el => el.child(icon))
-        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().when(Boolean(marchio), el => el.text_color(marchio.colore)).child(m ?? "This computer"))
+        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge)))
+          .when(lavori, el => el.child(div().absolute().left(3).top(3).child(pallino))))
+        .when(!collapsed, el => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
+            .child(div().min_w(0).truncate().when(Boolean(colore), el => el.text_color(colore)).child(nome))
+            .when(lavori, el => el.child(div().id(`machine-qui-${m ?? "local"}`).flex_none().tooltip("La macchina su cui lavori").child(pallino))))
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
@@ -397,7 +530,7 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      return [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      return [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.flatMap(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
     });
   }
 
@@ -423,13 +556,22 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t) {
-    const on = w.active;
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
+  // A space's fill color: the selector's (spazi.colori), else as every space avatar reads it (space.colors).
+  fill(w, t) {
+    const scelto = coloreSpazio(shared(CHIAVE_COLORI), w.id);
+    if (scelto) return scelto;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-    return v_flex()
+    return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+  }
+
+  // The space and, under it, its tabs.
+  row({ w, i, g, tree }, t, ps) {
+    const on = w.active;
+    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
+    const fill = this.fill(w, t);
+    const icona = iconaSpazio(shared(CHIAVE_ICONE), w.id);
+    const riga = v_flex()
       .relative()
       .id(`space-${w.id}`)
       .px(8)
@@ -473,15 +615,45 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
+          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
+          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center()
+            .child(svg(icona).size(12).flex_none().text_color("#ffffff"))))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
       );
+    return [riga, ...(w.tabs ?? []).map((c) => this.scheda(w, c, t, ps, tree))];
   }
 
-  compact({ w, i }, t) {
-    return railCell(h_flex()
+  // A tab under its space: its agent's family icon in the session kind's color, or the terminal
+  // icon (chosen with the selector); a click shows it. The shown tab of the shown space is
+  // highlighted; every space's shown tab has a dot.
+  scheda(w, c, t, ps, tree) {
+    const a = aspettoScheda(c, ps, shared(CHIAVE_SCHEDE), shared(CHIAVE_COLORI_TIPO));
+    const vista = w.active && c.active;
+    const attende = c.status === "blocked" || c.status === "done";
+    return h_flex().id(`scheda-${c.id}`).h(26).flex_none().pl(tree ? 48 : 34).pr(8).gap(8).items_center().rounded(7)
+      .text_size(12.5).text_color(vista ? t.foreground : t.muted)
+      .when(vista, (el) => el.bg(t.raised))
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(a.nome)
+      .on_click(() => this.mostra(w, c))
+      .on_mouse_down("right", () => this.menuScheda(w, c, a))
+      .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
+      .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
+      .when(attende, (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[c.status] ?? t.dim)))
+      .when(c.active && !attende, (el) => el.child(div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)));
+  }
+
+  // Shows a tab: its space first when another one shows.
+  mostra(w, c) {
+    if (!w.active) run("space.select", { id: w.id });
+    run("tab.select", { id: c.id });
+  }
+
+  // On the rail: the space's icon in its color, its status in a corner; under it its tabs' icons.
+  compact({ w, i }, t, ps) {
+    const icona = iconaSpazio(shared(CHIAVE_ICONE), w.id);
+    const spazio = railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
       .w(RAIL_CELL)
@@ -491,13 +663,42 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .tooltip(w.name)
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .on_mouse_down("right", () => this.menu(w))
+      .child(h_flex().size(18).flex_none().rounded(5).bg(this.fill(w, t)).items_center().justify_center()
+        .child(svg(icona).size(12).flex_none().text_color("#ffffff")))
+      .child(div().absolute().right(1).top(-3).text_color(tone(t, w.status)).child(glyph(w.status))));
+    const schede = (w.tabs ?? []).map((c) => {
+      const a = aspettoScheda(c, ps, shared(CHIAVE_SCHEDE), shared(CHIAVE_COLORI_TIPO));
+      const vista = w.active && c.active;
+      return railCell(h_flex().id(`scheda-${c.id}`).relative().w(RAIL_CELL).h(24).rounded(6).justify_center().items_center()
+        .when(vista, (el) => el.bg(t.raised))
+        .hover((s) => s.bg(t.hover))
+        .tooltip(a.nome)
+        .on_click(() => this.mostra(w, c))
+        .on_mouse_down("right", () => this.menuScheda(w, c, a))
+        .child(svg(a.icona).size(13).flex_none().text_color(a.colore ?? t.dim))
+        .when(c.active, (el) => el.child(div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim))));
+    });
+    return [spazio, ...schede];
+  }
+
+  // Choices of spaces and tabs of this computer that are gone; another machine's stay while it is away.
+  pota(sp) {
+    const locali = (valori) => Object.fromEntries(Object.entries(valori ?? {}).filter(([k]) => !k.includes("/")));
+    const spazi = new Set(sp.map((p) => p.id)), schede = new Set(sp.flatMap((p) => (p.tabs ?? []).map((c) => c.id)));
+    for (const [chiave, presenti] of [[CHIAVE_ICONE, spazi], [CHIAVE_COLORI, spazi], [CHIAVE_SCHEDE, schede]]) {
+      const tutti = shared(chiave) ?? {};
+      const { tolti } = soloPresenti(locali(tutti), presenti);
+      if (tolti) setShared(chiave, Object.fromEntries(Object.entries(tutti).filter(([k]) => k.includes("/") || presenti.has(k))));
+    }
   }
 
   render() {
     const t = theme();
+    if (props()?.selettore) return this.selettore(t);
+    if (props()?.menuSpazio) return this.menuSpazio(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
@@ -511,12 +712,20 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
+    this.pota(sp);
+    // The arrow narrows the sidebar to its rail and widens it back.
+    const stringi = div().id("sidebar-stringi").size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(collapsed ? "Allarga la barra" : "Stringi la barra")
+      .on_click(toggleSidebar)
+      .child(svg(`mods/workspace-chrome/chevron-${collapsed ? "right" : "left"}.svg`).size(14).flex_none());
+    const nuovo = div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("New space").on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14).flex_none());
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+      .child(collapsed
+        ? v_flex().id("spazi-testa").flex_none().py(4).gap(2).items_center().text_color(t.dim).child(stringi).child(nuovo)
+        : h_flex().id("spazi-testa").h(31).pl(16).pr(6).gap(2).items_center().text_size(11.5).text_color(t.dim)
+          .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(this.grouped(t, collapsed)));

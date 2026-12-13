@@ -41,11 +41,64 @@ export const BARRA = "barra-schede";
 export const BINARIO = 44, LARGA = 200, SOGLIA = 120;
 export const stretta = (larghezza) => typeof larghezza === "number" && larghezza < SOGLIA;
 
-// brudr-verticale-2 (props.laterale): the tabs and the panel buttons as a section at the bottom of
-// the sidebar, in their own block (crea-layout writes it). On the sidebar's rail (under 160 px,
-// as workspace-chrome and the agents list decide) tabs and panels are a column of icons.
-export const LATERALE = "sidebar-schede", SIDEBAR = "sidebar", RAIL = 160;
+// brudr-verticale-2 (props.piede, 12 December 2026): the sidebar's foot, in its own block (crea-layout
+// writes it): the machine's icon and the one button of the panels, which opens their menu (props.menu,
+// a popup of this mod). The tabs live in Spaces now (mod spazi). On the sidebar's rail (under 160 px,
+// as workspace-chrome and the agents list decide) the two icons are smaller.
+export const PIEDE = "sidebar-piede", SIDEBAR = "sidebar", RAIL = 160;
 export const binarioLaterale = (larghezza) => typeof larghezza === "number" && larghezza < RAIL;
+export const ICONA_PANNELLI = "mods/pannelli/pannelli.svg";
+
+// The panels' column (brudr-verticale-2): "fissa", the column of the layout beside the work area, or
+// "tendina", a window over the columns (a dropdown); on the right or at the bottom. Kept in shared
+// pannelli.colonna. Where the window is tall and narrow the bottom would suit it better, but no mod
+// learns the window's size without Rust: the position is switched by hand (menu and key).
+export const COLONNA = "pannelli.colonna", TENDINA = "pannelli.tendina";
+export const VARIANTI = ["fissa", "tendina"], POSIZIONI = ["destra", "basso"];
+export function colonnaDi(valore) {
+  const v = valore && typeof valore === "object" ? valore : {};
+  return { variante: VARIANTI.includes(v.variante) ? v.variante : "fissa", posizione: POSIZIONI.includes(v.posizione) ? v.posizione : "destra" };
+}
+// The fixed column's size on each side (px): its width on the right, its height at the bottom.
+export const MISURE = { destra: { px: 368, min: 280 }, basso: { px: 300, min: 160 } };
+// The dropdown: a share of the window (as openOverlay takes it).
+export const TENDINE = { destra: { width: 0.42, height: 0.82 }, basso: { width: 0.82, height: 0.42 } };
+// Panels that stay in the fixed column even as a dropdown: a web block can't go into a window, and
+// Revisioni drives the column (its width, its Lavish view in the stack).
+export const soloFissa = (p) => Boolean(p?.web || p?.mod);
+
+// The layout file's text with the panels' column on the right (its row a row) or at the bottom
+// (a column), at that side's size. { testo, cambiato } or { errore }.
+export function disponi(testo, posizione) {
+  let d;
+  try {
+    d = JSON.parse(testo);
+  } catch {
+    return { errore: "layout file not readable" };
+  }
+  const padre = genitore(d, "panel");
+  if (!padre) return { errore: 'no column "panel" in the layout file' };
+  const panel = padre.children.find((c) => c?.id === "panel");
+  const tipo = posizione === "basso" ? "column" : "row";
+  const m = MISURE[posizione === "basso" ? "basso" : "destra"];
+  const prima = JSON.stringify(d);
+  padre.type = tipo;
+  panel.size = { px: m.px };
+  panel.min = m.min;
+  const cambiato = JSON.stringify(d) !== prima;
+  return { testo: cambiato ? JSON.stringify(d, null, 2) + "\n" : testo, cambiato };
+}
+
+// The node whose children hold the one with this id.
+export function genitore(n, id) {
+  if (!n || typeof n !== "object") return null;
+  if ((n.children ?? []).some((c) => c?.id === id)) return n;
+  for (const c of n.children ?? []) {
+    const f = genitore(c, id);
+    if (f) return f;
+  }
+  return null;
+}
 
 // Views that take a panel's place for a while, without a button of their own.
 // spf-apri starts the view's terminal (brudr-spf-vista, private like Superfile)
