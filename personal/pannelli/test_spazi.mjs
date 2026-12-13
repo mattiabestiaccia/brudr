@@ -1,10 +1,11 @@
-// test_spazi.mjs: the spazi mod (Spaces of brudr-verticale-2) against a fake brudr.
+// test_spazi.mjs: the spazi mod (Spaces of brudr-verticale-2, the sidebar's one list since the agenti
+// mod went: M86-S40..S43, 14 December 2026) against a fake brudr.
 //
 // Usage: node --test personal/pannelli/test_spazi.mjs
 //
-// macchine.js is a plain module; the mod runs with fake gpui-kit, gpui-base and herdr modules
-// (in a temporary folder), whose elements record every call. No Herdr, no core: exec, hc and
-// readTextFile answer from the scenario.
+// macchine.js, scelte.js and tipi.js are plain modules; the mod runs with fake gpui-kit, gpui-base and
+// herdr modules (in a temporary folder), whose elements record every call. No Herdr, no core, no
+// /proc: exec, hc and readTextFile answer from the scenario.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15,8 +16,10 @@ import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js
 import {
   ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
 } from "./mods/spazi/scelte.js";
+import { sha256, MOTIVO } from "./mods/spazi/tipi.js";
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
+const CASA = "/casa";
 const SPAZI = path.join(QUI, "mods", "spazi");
 
 // ---- macchine.js
@@ -130,8 +133,8 @@ export const image = (p) => globalThis.ELEMENTO("image", p);`);
 pacchetto("gpui-base", `
 export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");`);
-const NOMI = ["spaces", "machines", "panes", "run", "openOverlay", "closeOverlay", "props", "exec", "hc", "theme", "shared", "setShared", "watchFolder",
-  "window", "layout", "readTextFile"];
+const NOMI = ["spaces", "machines", "panes", "agents", "terminals", "setAgentOrder", "run", "openOverlay", "closeOverlay", "props", "exec", "hc",
+  "home", "settings", "notify", "theme", "shared", "setShared", "watchFolder", "window", "layout", "readTextFile"];
 pacchetto("herdr", NOMI.map((n) => `export const ${n} = (...a) => globalThis.FINTO.${n}(...a);`).join("\n"));
 globalThis.localStorage = { mem: new Map(), getItem(k) { return this.mem.get(k) ?? null; }, setItem(k, v) { this.mem.set(k, String(v)); }, removeItem(k) { this.mem.delete(k); } };
 
@@ -198,9 +201,17 @@ const OMARCHY = 'NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n';
 class Finto {
   constructor(d) {
     Object.assign(this, { piattaforma: "linux", locale: OMARCHY, remote: {}, collegate: [], esecuzioni: [], letture: [], sidebar: 268,
-      schede: [], riquadri: [], condivisi: new Map(), comandi: [], overlay: [], chiusi: [], proprieta: null, host: null }, d);
+      schede: [], riquadri: [], condivisi: new Map(), comandi: [], overlay: [], chiusi: [], proprieta: null, host: null,
+      agenti: [], terminali: [], ambienti: {}, file: {} }, d);
   }
+  agents() { return structuredClone(this.agenti); }
+  terminals() { return structuredClone(this.terminali); }
+  setAgentOrder(a) { this.ordine = a; return null; }
+  home() { return CASA; }
+  settings() { return { dark: true }; }
+  notify(n) { (this.notifiche ??= []).push(n); return null; }
   spaces() {
+    if (this.spazi) return structuredClone(this.spazi);
     return [{ id: "s1", name: "casa", active: true, machine: null, tabs: this.schede },
       ...this.collegate.map((m, i) => ({ id: `${m}/s${i}`, name: `su ${m}`, active: false, machine: m, tabs: [] }))];
   }
@@ -211,12 +222,20 @@ class Finto {
   closeOverlay(id) { this.chiusi.push(id); return null; }
   props() { return this.proprieta; }
   async hc(args) {
+    if (args[0] === "read") { (this.hcs ??= []).push(args); return this.lettura ?? { code: 1, stdout: "", stderr: "no" }; }
     if (args.join(" ") !== "machine ls --json") return { code: 1, stdout: "", stderr: "" };
     const machines = [...this.collegate.map((name) => ({ name, state: "connected", target: name })), ...(this.via ?? [])];
     return { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
   }
   async exec(cmd, args, opts = {}) {
     this.esecuzioni.push([cmd, args, opts.on ?? null]);
+    if (cmd === "grep") {
+      const pid = /\/proc\/(\d+)\/environ$/.exec(args.at(-1))?.[1];
+      const env = this.ambienti[pid];
+      if (env === undefined) return { code: 2, stdout: "", stderr: "No such file" };
+      const righe = Object.entries(env).map(([k, v]) => `${k}=${v}\0`).join("");
+      return { code: righe ? 0 : 1, stdout: righe, stderr: "" };
+    }
     if (cmd === "uname" && args[0] === "-n" && !opts.on && this.host) return { code: 0, stdout: `${this.host}\n`, stderr: "" };
     if (cmd === "uname" && args[0] === "-s") {
       const r = this.remote[opts.on];
@@ -227,7 +246,7 @@ class Finto {
   }
   async readTextFile(p, opts = {}) {
     this.letture.push([p, opts.on ?? null]);
-    if (p !== "/etc/os-release") return null;
+    if (p !== "/etc/os-release") return this.file[p] ?? null;
     return opts.on ? this.remote[opts.on]?.osRelease ?? null : this.locale;
   }
   theme() { return new Proxy({}, { get: (_t, k) => String(k) }); }
@@ -243,16 +262,19 @@ function contesto() {
   const cx = {
     attese,
     spawn(f) { const p = Promise.resolve().then(() => f(cx)); attese.add(p); p.finally(() => attese.delete(p)); },
+    write_to_clipboard(x) { cx.appunti = x; },
     notify() {},
     stop_propagation() {},
     timer: { every() {}, after() {} },
   };
   return cx;
 }
+// Renders until nothing is pending (the machines, the agents' environments and records).
 async function disegna(v, cx) {
   for (let i = 0; i < 20; i++) {
     await Promise.allSettled([...cx.attese]);
-    if (!cx.attese.size) return v.render(cx);
+    const albero = v.render(cx);
+    if (!cx.attese.size) return albero;
   }
   throw new Error("never quiet");
 }
@@ -348,6 +370,9 @@ function conSchede(d = {}) {
       { pane: "p1", terminal: "t1", tab: "a", program: { key: "claude", name: "Claude Code", agent: true } },
       { pane: "p2", terminal: "t2", tab: "b", program: { key: "shell", name: "fish", agent: false } },
     ],
+    // t1 is Claude on its default profile: meta, red.
+    terminali: [{ address: "t1", state: "live", program: { key: "claude", name: "Claude Code", agent: true }, foreground: { pid: 201, cwd: "/x" }, labels: {} }],
+    ambienti: { 201: {} },
     ...d,
   });
 }
@@ -357,12 +382,12 @@ test("spazi: a space has an icon in its color, and its tabs under it", async () 
   finto.condivisi.set("space.colors", { s1: "#4f7be8" });
   finto.condivisi.set("spazi.icone", { s1: "stella" });
   finto.condivisi.set("spazi.schede", { b: { icona: "fulmine", colore: "#3fb27f" } });
-  finto.condivisi.set("agenti.colori", { t1: "#ff8c1a" });
   const { albero } = await avvia(finto);
   const tutti = ids(albero);
   assert.deepEqual(tutti.filter((i) => /^(space-s|scheda-)/.test(i)), ["space-s1", "scheda-a", "scheda-b"], "the tabs right under their space");
   const spazio = cerca(albero, "space-s1");
-  assert.deepEqual(svgs(spazio).map((x) => x.arg), ["mods/spazi/icone/stella.svg"], "an icon, not the initial");
+  assert.deepEqual(svgs(spazio).map((x) => x.arg), ["mods/spazi/icone/stella.svg", "mods/workspace-chrome/chevron-down.svg"],
+    "an icon, not the initial; the chevron that folds its tabs");
   assert.ok(!testi(spazio).includes("C"), "no initial");
   const sfondi = (x) => {
     const e = el(x);
@@ -370,7 +395,7 @@ test("spazi: a space has an icon in its color, and its tabs under it", async () 
   };
   assert.ok(sfondi(spazio).includes("#4f7be8"), "the space's color");
   const [a, b] = ["scheda-a", "scheda-b"].map((i) => cerca(albero, i));
-  assert.deepEqual(svgs(a).map((x) => [x.arg, chiamata(x, "text_color")[0]]), [["mods/spazi/icone/famiglia-claude.svg", "#ff8c1a"]]);
+  assert.deepEqual(svgs(a).map((x) => [x.arg, chiamata(x, "text_color")[0]]), [["mods/spazi/icone/famiglia-claude.svg", "#ff4d4d"]], "meta red, from tipi.js");
   assert.deepEqual(svgs(b).map((x) => [x.arg, chiamata(x, "text_color")[0]]), [["mods/spazi/icone/fulmine.svg", "#3fb27f"]]);
   assert.deepEqual(testi(a), ["Claude Code"]);
   assert.deepEqual(testi(b), ["note"]);
@@ -402,7 +427,8 @@ test("spazi: a click on a tab shows it; right-click opens the agent's menu or th
   cerca(albero, "scheda-b").click();
   assert.deepEqual(finto.comandi.filter(([n]) => n !== "space.move"), [["space.select", { id: "s1" }], ["tab.select", { id: "b" }]]);
   cerca(albero, "scheda-a").giu.right();
-  assert.deepEqual(finto.overlay.at(-1), { mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: "t1", tab: "a" } } });
+  assert.deepEqual(finto.overlay.at(-1), { mod: "spazi", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: "t1", pane: "p1", tab: "a" } } },
+    "the agent's menu is this mod's popup now");
   cerca(albero, "scheda-b").giu.right();
   assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
   cerca(albero, "space-s1").giu.right();
@@ -541,7 +567,7 @@ test("spazi: the header's arrow narrows the sidebar; on the rail only icons, nam
     assert.deepEqual(testi(e).filter((x) => x.length > 1), [], `${id}: no names on the rail`);
     assert.ok(chiamata(e, "tooltip"), `${id}: its name in a tooltip`);
   }
-  assert.equal(chiamata(cerca(albero, "scheda-a"), "tooltip")[0], "Claude Code");
+  assert.equal(chiamata(cerca(albero, "scheda-a"), "tooltip")[0].split("\n")[0], "Claude Code");
 });
 
 test("an agent's tab is named by the session's own title, the program only when the title says nothing", () => {
@@ -550,4 +576,272 @@ test("an agent's tab is named by the session's own title, the program only when 
   assert.equal(nomeScheda({ id: "a", name: "1", named: false }, capo("Claude Code")), "Claude Code");
   assert.equal(nomeScheda({ id: "a", name: "1", named: false }, capo("~/Projects")), "Claude Code");
   assert.equal(nomeScheda({ id: "a", name: "lavoro", named: true }, capo("✳ brudr")), "lavoro");
+});
+
+// ---- the agents in Spaces (M86-S40..S43, 14 December 2026: the Agents list is gone)
+
+const FM = `${CASA}/.local/share/firstmate`;
+const HOME_TAG = `firstmate-${sha256(FM).slice(0, 8)}`;
+const FM_SPAZIO = `fm-${HOME_TAG}`;
+
+// The scenario: in "casa" a first mate (ccf, in the firstmate home, one pane), a meta Claude (one
+// pane), and a tab of three panes: rain (fish), a plain Pi, rain (fish); in the firstmate space a
+// ship and a scout, one tab each; on vps a Codex on its default profile.
+function sessioni(d = {}) {
+  const lab = (task, tab) => ({ "firstmate.task": task, "firstmate.home": HOME_TAG, "herdr.space": FM_SPAZIO, "herdr.tab": tab });
+  const agente = (key, name) => ({ key, name, icon: `icons/${key}.svg`, tint: true, agent: true });
+  const fish = { key: "shell", name: "fish", agent: false, shell: true };
+  const terminali = [
+    { address: "t1", state: "live", program: agente("claude", "Claude Code"), foreground: { pid: 101, cwd: FM, argv: ["node"] }, labels: {} },
+    { address: "t2", state: "live", program: agente("claude", "Claude Code"), foreground: { pid: 102, cwd: "/w/a", argv: ["node", "srt"] }, labels: lab("fm-lavoro", "tab-t2") },
+    { address: "t3", state: "live", program: agente("pi", "Pi"), foreground: { pid: 103, cwd: "/w/b", argv: ["pi"] }, labels: lab("fm-giro", "tab-t3") },
+    { address: "t4", state: "live", program: agente("claude", "Claude Code"), foreground: { pid: 104, cwd: `${CASA}/vibes`, argv: ["claude"] }, labels: {} },
+    { address: "t5", state: "live", program: agente("pi", "Pi"), foreground: { pid: 105, cwd: `${CASA}/x`, argv: ["pi"] }, labels: {} },
+    { address: "t6", state: "live", program: fish, foreground: { pid: 106, cwd: `${CASA}/x`, argv: ["fish"] }, labels: {} },
+    { address: "vps/t7", state: "live", program: agente("codex", "Codex"), foreground: { pid: 107, cwd: "/srv", argv: ["codex"] }, labels: {} },
+    { address: "t8", state: "live", program: fish, foreground: { pid: 108, cwd: `${CASA}/x`, argv: ["fish"] }, labels: {} },
+  ];
+  const spazi = [
+    { id: "s1", name: "casa", active: true, machine: null, tabs: [
+      { id: "tab-t1", name: "fm", named: true, active: true }, { id: "tab-t4", name: "vibes", named: true, active: false },
+      { id: "tab-t5", name: "pioggia", named: true, active: false }] },
+    { id: FM_SPAZIO, name: "fm", active: false, machine: null, tabs: [
+      { id: "tab-t2", name: "1", named: false, active: true }, { id: "tab-t3", name: "sc 🟦 t3-giro", named: true, active: false }] },
+    { id: "vps/s9", name: "server", active: false, machine: "vps", tabs: [{ id: "vps/tab-t7", name: "codex", named: true, active: true }] },
+  ];
+  const stati = { t1: "working", t2: "working", t3: "blocked", t4: "idle", t5: "idle", "vps/t7": "idle" };
+  const tabDi = { t1: "tab-t1", t2: "tab-t2", t3: "tab-t3", t4: "tab-t4", t5: "tab-t5", "vps/t7": "vps/tab-t7" };
+  const spazioDi = (tab) => spazi.find((s) => s.tabs.some((c) => c.id === tab));
+  const riquadro = (address, tab, extra = {}) => {
+    const t = terminali.find((x) => x.address === address);
+    return { pane: `p-${address}`, terminal: address, tab, title: "", cwd: t.foreground.cwd, branch: null, status: stati[address] ?? null, app: null,
+      program: t.program, focused: false, zoomed: false, movable: false, ...extra };
+  };
+  const riquadri = [
+    riquadro("t1", "tab-t1", { focused: true }), riquadro("t4", "tab-t4"),
+    riquadro("t6", "tab-t5"), riquadro("t5", "tab-t5", { focused: true }), riquadro("t8", "tab-t5"),
+    riquadro("t2", "tab-t2"), riquadro("t3", "tab-t3"), riquadro("vps/t7", "vps/tab-t7"),
+  ];
+  const agenti = Object.keys(stati).map((address, seq) => {
+    const s = spazioDi(tabDi[address]);
+    return { address, pane: `p-${address}`, tab: tabDi[address], space: s.id, space_name: s.name, tab_name: "", tab_index: 1, status: stati[address],
+      app: null, program: terminali.find((x) => x.address === address).program, title: "", seq, pinned: false, focused: address === "t1" };
+  });
+  return new Finto({
+    spazi, terminali, riquadri, agenti,
+    collegate: ["vps"], remote: { vps: { kernel: "Linux", osRelease: "ID=ubuntu\n" } }, host: "portatile.local",
+    file: { [`${FM}/state/lavoro.meta`]: "endpoint_task_id=lavoro\nkind=ship\nhc_terminal=t2\n" },
+    ambienti: {
+      101: { CC_LAUNCHER: "ccf", CLAUDE_CONFIG_DIR: `${CASA}/.config/firstmate/claude` },
+      102: { CC_LAUNCHER: "ccf", FM_TASK_ID: "lavoro" },
+      103: {}, 104: {}, 105: { PI_CODING_AGENT_DIR: `${CASA}/.pi-prova` }, 107: {},
+    },
+    ...d,
+  });
+}
+
+// The rows of agents and tabs, in order.
+const RIGHE = /^(space-(?!new$)|scheda-|riquadro-|sub-)/; // not the header's "+" (space-new)
+const righe = (albero) => ids(albero).filter((i) => RIGHE.test(i));
+// A row's family icon and its color (the session's kind).
+const iconaRiga = (riga) => {
+  const s = svgs(riga).find((x) => String(x.arg).startsWith("mods/spazi/icone/famiglia-"));
+  return s ? { icona: s.arg.replace(/.*famiglia-|\.svg/g, ""), colore: chiamata(s, "text_color")[0] } : null;
+};
+const tip = (albero, id) => chiamata(cerca(albero, id), "tooltip")?.[0];
+
+test("spazi: agents in their tabs, workers under their first mate, the firstmate space not listed (M86-S41)", async () => {
+  const finto = sessioni();
+  const { albero } = await avvia(finto);
+  assert.deepEqual(righe(albero), ["space-s1", "scheda-tab-t1", "sub-t2", "sub-t3", "scheda-tab-t4", "scheda-tab-t5", "riquadro-p-t5",
+    "space-vps/s9", "scheda-vps/tab-t7"], "the ship and the scout under the first mate; their space, with nothing else, not listed");
+  const colori = Object.fromEntries(righe(albero).filter((i) => iconaRiga(cerca(albero, i))).map((i) => [i, iconaRiga(cerca(albero, i)).colore]));
+  assert.deepEqual(colori, { "scheda-tab-t1": "#c77dff", "sub-t2": "#ff8c1a", "sub-t3": "#ff8c1a", "scheda-tab-t4": "#ff4d4d",
+    "riquadro-p-t5": "dim", "scheda-vps/tab-t7": "#ff4d4d" }, "first mate violet, workers orange, meta red, a plain session grey");
+  assert.deepEqual(testi(cerca(albero, "sub-t2")), ["lavoro"], "a worker's task id, not its program's name or its tab number");
+  assert.deepEqual(testi(cerca(albero, "sub-t3")), ["sc 🟦 t3-giro"]);
+  assert.deepEqual(finto.letture.filter(([p]) => p.endsWith(".meta")).sort(), [[`${FM}/state/giro.meta`, null], [`${FM}/state/lavoro.meta`, null]],
+    "each record read once, in the first mate's home");
+  // The tooltips: everything a row doesn't show.
+  assert.deepEqual(tip(albero, "scheda-tab-t1").split("\n").slice(0, 2), ["fm", "Claude · first mate · terminale t1"]);
+  assert.match(tip(albero, "scheda-tab-t1").split("\n")[2], /^portatile · al lavoro · da <1m$/);
+  assert.match(tip(albero, "scheda-tab-t1"), /nascondi 2 worker/);
+  assert.equal(tip(albero, "sub-t2").split("\n")[1], "Claude · worker ship · terminale t2");
+  assert.equal(tip(albero, "riquadro-p-t5").split("\n")[1], "Pi · sessione classica · terminale t5");
+  assert.match(tip(albero, "scheda-vps/tab-t7").split("\n")[2], /^vps · fermo/);
+  // Only the listed keys are read, from each agent's foreground process; the remote one on its machine.
+  const grep = finto.esecuzioni.filter(([c]) => c === "grep");
+  assert.deepEqual(grep.map(([, a]) => a.slice(0, 4)), Array(grep.length).fill(["-a", "-z", "-E", MOTIVO]));
+  assert.deepEqual(grep.map(([, a, on]) => [a[4], on]).sort(),
+    [["/proc/101/environ", null], ["/proc/102/environ", null], ["/proc/103/environ", null], ["/proc/104/environ", null],
+      ["/proc/105/environ", null], ["/proc/107/environ", "vps"]], "never a shell, the remote one on vps");
+  assert.deepEqual(finto.ordine, ["t1", "t2", "t3", "t4", "t5", "vps/t7"], "agent.next follows the list");
+  assert.equal(finto.condivisi.get("agenti.colori"), undefined, "nothing published for a mod that is gone");
+});
+
+test("spazi: the firstmate space stays when it holds something besides the workers, without their tabs", async () => {
+  const finto = sessioni();
+  finto.spazi[1].tabs.push({ id: "tab-x", name: "note", named: true, active: false });
+  finto.riquadri.push({ pane: "p-x", terminal: "t9", tab: "tab-x", program: { key: "shell", name: "fish", agent: false } });
+  const { albero } = await avvia(finto);
+  const tutte = righe(albero);
+  assert.deepEqual(tutte.slice(tutte.indexOf(`space-${FM_SPAZIO}`)), [`space-${FM_SPAZIO}`, "scheda-tab-x", "space-vps/s9", "scheda-vps/tab-t7"]);
+});
+
+test("spazi: a tab with more panes has a row for each pane with an agent, none for the shells (M86-S40)", async () => {
+  const finto = sessioni();
+  const { albero } = await avvia(finto);
+  const scheda = cerca(albero, "scheda-tab-t5"), riquadro = cerca(albero, "riquadro-p-t5");
+  assert.ok(!cerca(albero, "riquadro-p-t6") && !cerca(albero, "riquadro-p-t8"), "the rain panes get no row");
+  assert.deepEqual(testi(scheda), ["pioggia"], "the tab's name");
+  assert.deepEqual(svgs(scheda).map((x) => x.arg), ["mods/spazi/icone/terminale.svg"], "the tab's own icon: its agent has a row of its own");
+  assert.deepEqual(testi(riquadro), ["Pi"]);
+  assert.ok(chiamata(riquadro, "pl")[0] > chiamata(scheda, "pl")[0], "under its tab");
+  riquadro.click();
+  assert.deepEqual(finto.comandi.at(-1), ["pane.focus", { pane: "p-t5" }], "a click goes to that pane");
+  scheda.click();
+  assert.deepEqual(finto.comandi.at(-1), ["tab.select", { id: "tab-t5" }]);
+  riquadro.giu.right();
+  assert.deepEqual(finto.overlay.at(-1).props, { menuAgente: { address: "t5", pane: "p-t5", tab: "tab-t5" } });
+  scheda.giu.right();
+  assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "scheda", id: "tab-t5", space: "s1", nome: "pioggia" } }, "the tab's own menu");
+  // A tab with one pane is one row.
+  assert.deepEqual(righe(cerca(albero, "scheda-tab-t4")), ["scheda-tab-t4"]);
+});
+
+test("spazi: a state dot at each agent's right, in the icon's corner on the rail", async () => {
+  for (const rail of [false, true]) {
+    const finto = sessioni(rail ? { sidebar: 44 } : {});
+    finto.agenti.find((a) => a.address === "t5").status = "done";
+    const { albero } = await avvia(finto);
+    const pallino = (riga, address) => cerca(cerca(albero, riga), `stato-${address}`);
+    const lavoro = pallino("scheda-tab-t1", "t1");
+    assert.deepEqual([lavoro.tipo, lavoro.arg, chiamata(lavoro, "spin")], ["svg", "mods/workspace-chrome/spinner.svg", [900]], `${rail}: working, Herdr's spinner`);
+    assert.deepEqual(chiamata(pallino("sub-t3", "t3"), "bg"), ["blocked"], `${rail}: waiting for you`);
+    assert.deepEqual(chiamata(pallino("riquadro-p-t5", "t5"), "bg"), ["done"], `${rail}: finished`);
+    assert.equal(pallino("scheda-tab-t4", "t4"), null, `${rail}: idle has no dot`);
+    assert.equal(chiamata(pallino("riquadro-p-t5", "t5"), "absolute") !== null, rail, "absolute only on the rail, in the icon's corner");
+  }
+});
+
+test("spazi: on the rail every row is an icon, the workers right after their first mate", async () => {
+  const finto = sessioni({ sidebar: 44 });
+  const { albero } = await avvia(finto);
+  const tutte = righe(albero);
+  assert.deepEqual(tutte, ["space-s1", "scheda-tab-t1", "sub-t2", "sub-t3", "scheda-tab-t4", "scheda-tab-t5", "riquadro-p-t5",
+    "space-vps/s9", "scheda-vps/tab-t7"]);
+  for (const i of tutte) assert.deepEqual(testi(cerca(albero, i)).filter((x) => x.length > 1), [], `${i}: no name`);
+  assert.match(tip(albero, "sub-t2"), /worker ship/);
+});
+
+test("spazi: a click on the first mate's icon folds its workers", async () => {
+  const finto = sessioni();
+  const { v, cx, albero } = await avvia(finto);
+  cerca(albero, "agent-fold-t1").click(null, cx);
+  const dopo = await disegna(v, cx);
+  assert.ok(!cerca(dopo, "sub-t2") && !cerca(dopo, "sub-t3"));
+  assert.match(tip(dopo, "scheda-tab-t1"), /mostra 2 worker/, "folded: how many, in the tooltip");
+  assert.equal(cerca(dopo, "agent-fold-t4").click ?? null, null, "a session without workers has nothing to fold");
+});
+
+test("spazi: a space's dot, the most urgent of its sessions, only folded or on the rail (M86-S42)", async () => {
+  const finto = sessioni();
+  const { v, cx, albero } = await avvia(finto);
+  assert.equal(cerca(albero, "stato-spazio-s1"), null, "open: its sessions show their own");
+  cerca(albero, "spazio-piega-s1").click(null, cx);
+  const piegato = await disegna(v, cx);
+  assert.deepEqual(righe(piegato), ["space-s1", "space-vps/s9", "scheda-vps/tab-t7"], "folded: its tabs hidden");
+  assert.deepEqual(chiamata(cerca(piegato, "stato-spazio-s1"), "bg"), ["blocked"], "the scout under the first mate waits for you");
+  assert.equal(cerca(piegato, "stato-spazio-vps/s9"), null, "a space whose sessions are idle: no dot");
+  assert.deepEqual(JSON.parse(localStorage.getItem("spazi.piegati")), ["s1"], "kept");
+  // Working beats nothing, done beats working.
+  finto.agenti.find((a) => a.address === "t3").status = "idle";
+  assert.equal(cerca(await disegna(v, cx), "stato-spazio-s1").tipo, "svg", "working: the spinner");
+  finto.agenti.find((a) => a.address === "t4").status = "done";
+  assert.deepEqual(chiamata(cerca(await disegna(v, cx), "stato-spazio-s1"), "bg"), ["done"]);
+  // On the rail, open or folded.
+  finto.sidebar = 44;
+  localStorage.mem.clear();
+  const { albero: rail } = await avvia(finto);
+  assert.deepEqual(chiamata(cerca(rail, "stato-spazio-s1"), "bg"), ["done"]);
+  assert.ok(chiamata(cerca(rail, "stato-spazio-s1"), "absolute"), "in the corner of the space's icon");
+});
+
+test("spazi: without readable environments the first mate is found by its folder, meta stays plain", async () => {
+  const finto = sessioni({ ambienti: {} });
+  const { albero } = await avvia(finto);
+  assert.deepEqual(righe(albero).slice(0, 4), ["space-s1", "scheda-tab-t1", "sub-t2", "sub-t3"]);
+  assert.equal(iconaRiga(cerca(albero, "scheda-tab-t4")).colore, "dim", "unknown: a plain session's grey");
+  assert.equal(iconaRiga(cerca(albero, "scheda-tab-t1")).colore, "#c77dff");
+  assert.equal(iconaRiga(cerca(albero, "sub-t2")).colore, "#ff8c1a", "the worker's record, read from its first mate's home");
+});
+
+test("spazi: on another machine (the Mac's first mate and workers) the records are read there", async () => {
+  const finto = sessioni({ ambienti: {} });
+  const mac = (a) => (a.startsWith("vps/") ? a : `mac/${a}`);
+  finto.terminali = finto.terminali.map((t) => ({ ...t, address: mac(t.address) }));
+  finto.agenti = finto.agenti.map((a) => ({ ...a, address: mac(a.address), pane: mac(a.pane), tab: mac(a.tab) }));
+  finto.riquadri = finto.riquadri.map((p) => ({ ...p, pane: mac(p.pane), terminal: mac(p.terminal), tab: mac(p.tab) }));
+  finto.spazi = finto.spazi.map((s) => (s.machine ? s : { ...s, id: mac(s.id), machine: "mac", tabs: s.tabs.map((x) => ({ ...x, id: mac(x.id) })) }));
+  finto.collegate = ["mac", "vps"];
+  const { albero } = await avvia(finto);
+  const tutte = righe(albero);
+  assert.deepEqual(tutte.slice(tutte.indexOf("scheda-mac/tab-t1"), tutte.indexOf("scheda-mac/tab-t1") + 3), ["scheda-mac/tab-t1", "sub-mac/t2", "sub-mac/t3"]);
+  assert.ok(!tutte.includes(`space-mac/${FM_SPAZIO}`));
+  assert.deepEqual(finto.letture.filter(([p]) => p.endsWith(".meta")).sort(), [[`${FM}/state/giro.meta`, "mac"], [`${FM}/state/lavoro.meta`, "mac"]]);
+  assert.equal(iconaRiga(cerca(albero, "sub-mac/t2")).colore, "#ff8c1a");
+  assert.equal(iconaRiga(cerca(albero, "sub-mac/t3")).colore, "#ff8c1a", "the remote tab's name");
+});
+
+test("spazi: Herdr's sub-agents without a pane sit under their parent; a click peeks", async () => {
+  const finto = sessioni();
+  finto.terminali.push({ address: "t10", state: "live", parent: "t4", name: "ricerca", status: "working", program: { key: "claude", name: "Claude Code", agent: true }, labels: {} });
+  const { albero } = await avvia(finto);
+  const tutte = righe(albero);
+  assert.equal(tutte[tutte.indexOf("scheda-tab-t4") + 1], "sub-t10");
+  assert.deepEqual(testi(cerca(albero, "sub-t10")), ["ricerca"]);
+  assert.equal(cerca(cerca(albero, "sub-t10"), "stato-t10").arg, "mods/workspace-chrome/spinner.svg");
+  cerca(albero, "sub-t10").click();
+  assert.deepEqual(finto.comandi.at(-1), ["terminal.peek", { terminal: "t10" }]);
+  cerca(albero, "sub-t2").click();
+  assert.deepEqual(finto.comandi.at(-1), ["pane.focus", { terminal: "t2" }], "a worker with a pane: its terminal");
+});
+
+test("spazi: the agent's menu, a popup of this mod; its entries", async () => {
+  const finto = sessioni();
+  const { albero } = await avvia(finto);
+  cerca(albero, "scheda-tab-t4").giu.right();
+  const o = finto.overlay.at(-1);
+  assert.deepEqual([o.mod, o.kind, o.props], ["spazi", "popup", { menuAgente: { address: "t4", pane: "p-t4", tab: "tab-t4" } }]);
+  cerca(albero, "sub-t3").giu.right();
+  assert.deepEqual(finto.overlay.at(-1).props, { menuAgente: { address: "t3", pane: "p-t3", tab: "tab-t3" } }, "a worker's too");
+
+  finto.proprieta = { overlay: "ov9", menuAgente: o.props.menuAgente };
+  const menu = new Spazi();
+  menu.init({}, contesto());
+  const c2 = contesto();
+  let m = menu.render(c2);
+  assert.deepEqual(ids(m), ["menu-agente", "agente-vai", "agente-rinomina", "agente-copia", "agente-cartella", "agente-fissa", "agente-chiudi"]);
+  assert.equal(testi(m)[0], "Claude · terminale t4");
+  cerca(m, "agente-vai").click();
+  cerca(m, "agente-rinomina").click();
+  cerca(m, "agente-fissa").click();
+  assert.deepEqual(finto.comandi.slice(-3), [["pane.focus", { pane: "p-t4" }], ["tab.rename", { id: "tab-t4" }], ["terminal.pin", { terminal: "t4", pinned: true }]]);
+  cerca(m, "agente-cartella").click();
+  assert.deepEqual(finto.esecuzioni.at(-1).slice(0, 2), ["xdg-open", [`${CASA}/vibes`]], "the folder opens on this computer");
+  cerca(m, "agente-chiudi").click();
+  assert.deepEqual([finto.overlay.at(-1).mod, finto.overlay.at(-1).props.command], ["confirm", { name: "terminal.kill", args: { terminal: "t4" } }], "close asks first");
+  finto.lettura = { code: 0, stdout: Array.from({ length: 100 }, (_, i) => `riga ${i}`).join("\n") + "\n\n", stderr: "" };
+  finto.chiusi = [];
+  cerca(m, "agente-copia").click(null, c2);
+  await Promise.allSettled([...c2.attese]);
+  assert.deepEqual(finto.hcs.at(-1), ["read", "t4", "--lines", "60"]);
+  assert.deepEqual([c2.appunti.split("\n").length, c2.appunti.split("\n").at(-1)], [60, "riga 99"]);
+  assert.deepEqual(finto.chiusi, ["ov9"]);
+  // Another machine's agent: no folder to open here.
+  finto.proprieta = { overlay: "ov9", menuAgente: { address: "vps/t7" } };
+  m = menu.render(contesto());
+  assert.equal(cerca(m, "agente-cartella").click ?? null, null);
+  // The popup is tall enough for every row.
+  assert.ok(o.height >= altezza(cerca(menu.render(contesto()), "menu-agente"), 16, o.width), "nothing clipped");
 });

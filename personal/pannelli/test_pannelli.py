@@ -26,7 +26,6 @@ MOD = os.path.join(MODS, "main.js")
 BLOCCHI = os.path.join(MODS, "blocchi.js")
 PROVA_MOD = os.path.join(QUI, "prova_mod.mjs")
 STATO = os.path.join(QUI, "mods", "stato-laterale", "main.js")
-AGENTI = os.path.join(QUI, "mods", "agenti")
 ICONE_STATO = os.path.join(QUI, "mods", "stato-icone")
 SPAZI = os.path.join(QUI, "mods", "spazi")
 TINGI = os.path.join(QUI, "tingi-loghi")
@@ -474,9 +473,9 @@ class Layout(unittest.TestCase):
         self.assertEqual(open(v, "rb").read(), open(VERTICALE_PRIMA, "rb").read())
 
     def test_layout_verticale_2(self):
-        """brudr-verticale-2: one sidebar (spaces with their tabs, agents, the foot with the machine and
-        the panels' button), no brand row, footer, tab bar or status bar; the work area as in
-        brudr-verticale."""
+        """brudr-verticale-2: one sidebar (Spaces, the one list with tabs and agents, then the foot with
+        the machine and the panels' button), no brand row, footer, tab bar, status bar or Agents list
+        (M86-S43); the work area as in brudr-verticale."""
         sorgente = json.load(open(TRASPARENTE))
         r, p, v, v2 = self.crea2(sorgente)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -490,16 +489,18 @@ class Layout(unittest.TestCase):
         self.assertEqual(lato["children"][1], {"id": "sidebar-piede", "type": "block", "size": {"px": 44},
                                                "content": {"mod": "pannelli", "props": {"piede": True}}})
         liste = lato["children"][0]
-        self.assertEqual([(c["id"], c["content"]["mod"]) for c in liste["children"]], [("spaces", "spazi"), ("agents", "agenti")])
+        self.assertEqual([(c["id"], c["content"]["mod"]) for c in liste["children"]], [("spaces", "spazi")],
+                         "no Agents list: Spaces shows the agents and takes the whole column")
         liste_p = lato_p["children"][1]
-        self.assertEqual({**liste, "children": [{**c, "content": None} for c in liste["children"]]},
-                         {**liste_p, "children": [{**c, "content": None} for c in liste_p["children"]]},
-                         "Spaces and Agents as in the source, with the spazi and agenti mods")
+        spazi_p = [c for c in liste_p["children"] if c["id"] == "spaces"][0]
+        self.assertEqual(liste, {**liste_p, "children": [{**spazi_p, "content": {"mod": "spazi"}}]},
+                         "Spaces as in the source, with the spazi mod")
+        self.assertIsNone(trova(d, "agents"))
         for id_ in ("brand", "sidebar-footer", "tabs", "status", "barra-schede", "sidebar-stato"):
             self.assertIsNone(trova(d, id_), id_)
         mods = [n["content"]["mod"] for n in tutti(d) if "mod" in (n.get("content") or {})]
         self.assertEqual(mods.count("pannelli"), 1, "one pannelli block: it is also the keeper of the panels' terminals")
-        for via in ("workspace-chrome", "workspace-status", "tabs", "agents", "spaces", "stato-laterale", "stato-icone"):
+        for via in ("workspace-chrome", "workspace-status", "tabs", "agents", "agenti", "spaces", "stato-laterale", "stato-icone"):
             self.assertNotIn(via, mods)
         self.assertIsNone(trova(d, "sidebar-schede"), "the tabs live in Spaces")
         self.assertEqual(d["children"][1], v["children"][2], "the work area as in brudr-verticale (pane headers at the bottom)")
@@ -533,16 +534,16 @@ class Layout(unittest.TestCase):
             self.assertEqual(open(os.path.join(d, "mods", "spazi", "loghi", f), "rb").read(),
                              open(os.path.join(SPAZI, "loghi", f), "rb").read(), f)
 
-    def test_verticale_2_senza_agenti_rifiuta(self):
-        """Without the Agents block there is no list to put the workers in: refused, nothing written."""
+    def test_verticale_2_senza_agenti_uguale(self):
+        """brudr-verticale-2 doesn't need the source's Agents block (Spaces shows the agents, M86-S43):
+        without it, the same file."""
         sorgente = json.load(open(TRASPARENTE))
+        _, _, _, con = self.crea2(sorgente)
         liste = trova(sorgente, "sidebar-lists")
         liste["children"] = [c for c in liste["children"] if c["id"] != "agents"]
-        r, p, v, v2 = self.crea2(sorgente)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("agents", r.stderr)
-        for f in (p, v, v2):
-            self.assertFalse(os.path.exists(f), f)
+        r, _, _, senza = self.crea2(sorgente)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(senza, "rb").read(), open(con, "rb").read())
 
     def test_verticale_senza_testata_dei_pannelli_rifiuta(self):
         """Without a pane header in the tab block there is nothing to move: refused, nothing written."""
@@ -792,9 +793,9 @@ class ModPannelli(unittest.TestCase):
     def test_sintassi(self):
         d = tempfile.mkdtemp(prefix="pannelli-mod-")
         self.addCleanup(shutil.rmtree, d, True)
-        for f in (MOD, BLOCCHI, os.path.join(MODS, "piede.js"), STATO, os.path.join(AGENTI, "main.js"), os.path.join(AGENTI, "tipi.js"),
+        for f in (MOD, BLOCCHI, os.path.join(MODS, "piede.js"), STATO,
                   os.path.join(ICONE_STATO, "main.js"), os.path.join(ICONE_STATO, "dati.js"),
-                  os.path.join(SPAZI, "main.js"), os.path.join(SPAZI, "macchine.js"), os.path.join(SPAZI, "scelte.js")):
+                  os.path.join(SPAZI, "main.js"), os.path.join(SPAZI, "macchine.js"), os.path.join(SPAZI, "scelte.js"), os.path.join(SPAZI, "tipi.js")):
             p = os.path.join(d, os.path.basename(os.path.dirname(f)) + "-" + os.path.basename(f).replace(".js", ".mjs"))
             shutil.copy(f, p)
             r = subprocess.run(["node", "--check", p], capture_output=True, text=True)
@@ -1041,20 +1042,26 @@ class ModPannelli(unittest.TestCase):
         self.assertLess(m["BINARIO"], m["SOGLIA"])
 
     def test_installa_anche_il_layout_verticale(self):
-        """installa-pannelli copies stato-laterale before writing the layouts that use it."""
+        """installa-pannelli copies stato-laterale before writing the layouts that use it, and removes the
+        copy of the agenti mod an earlier install left (M86-S43)."""
         d = tempfile.mkdtemp(prefix="pannelli-installa-")
         self.addCleanup(shutil.rmtree, d, True)
         casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
         os.makedirs(casa)
         env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
         env.pop("HERDR_APP_HOME", None)
+        # An earlier install's agenti mod.
+        os.makedirs(os.path.join(app, "mods", "agenti"))
+        with open(os.path.join(app, "mods", "agenti", "main.js"), "w") as f:
+            f.write("// old\n")
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        for mod in ("pannelli", "stato-laterale", "agenti", "stato-icone", "spazi"):
+        self.assertFalse(os.path.exists(os.path.join(app, "mods", "agenti")), "the agenti mod is gone: Spaces shows the agents")
+        for mod in ("pannelli", "stato-laterale", "stato-icone", "spazi"):
             self.assertTrue(os.path.isfile(os.path.join(app, "mods", mod, "main.js")), mod)
         for logo in ("omarchy.png", "mac.png", "omarchy-colore.png", "mac-colore.png"):
             self.assertTrue(os.path.isfile(os.path.join(app, "mods", "spazi", "loghi", logo)), logo)
-        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "agenti", "tipi.js")))
+        self.assertTrue(os.path.isfile(os.path.join(app, "mods", "spazi", "tipi.js")))
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "stato-icone", "dati.js")))
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "globo.svg")))
         self.assertTrue(os.path.isfile(os.path.join(app, "mods", "pannelli", "pannelli.svg")))
@@ -1089,7 +1096,8 @@ class ModPannelli(unittest.TestCase):
             self.assertEqual(web, {"browser": "https://www.google.com/", "revisioni-web": "http://127.0.0.1:4388/"}, nome)
         testo = open(INSTALLA).read()
         mods = re.search(r"\nfor mod in ([^;]*); do", testo)
-        self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "agenti", "stato-icone", "spazi"}, True)
+        self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "stato-icone", "spazi"}, True)
+        self.assertNotIn("agenti", mods.group(1).split())
         self.assertLess(mods.start(), testo.index('"$here/crea-layout"'), "mods before layouts")
 
     def test_installa_aggiunge_i_tasti_dei_pannelli_che_mancano(self):

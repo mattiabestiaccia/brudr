@@ -54,10 +54,12 @@ ln -sfn "$bin_dir/brudr-pannello" "$pannelli_cfg/bin/nvim"
 
 # Copy personal mods before the layouts that use them: a layout whose mod is missing leaves
 # the Ctrl+Shift+L cycle, and at start brudr falls back to main.
-for mod in pannelli nuova-scheda revisioni stato-laterale agenti stato-icone spazi; do
+for mod in pannelli nuova-scheda revisioni stato-laterale stato-icone spazi; do
     rm -rf "$app_home/mods/$mod"
     cp -R "$here/mods/$mod" "$app_home/mods/$mod"
 done
+# The agenti mod is gone (14 December 2026, M86-S43): Spaces shows the agents. An installed copy goes too.
+rm -rf "$app_home/mods/agenti"
 
 # Prepare herdr-transparent.json (blurred 0.65 as on the Mac reference), brudr-pannelli.json,
 # brudr-verticale.json (the same layout with its two bars as columns on the left) and
