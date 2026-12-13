@@ -437,7 +437,8 @@ test("spazi: the menu of a space shows the picker as a row and every action in t
   // A space on another machine: its folder can be copied, not opened here. Not a repository: no worktrees.
   finto.proprieta = { overlay: "ov6", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null, cartella: "/srv/x", remota: true } };
   m = v.render(contesto());
-  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-agente-ccm", "menu-agente-agm", "menu-rinomina", "menu-copia", "menu-chiudi"]);
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-rinomina", "menu-copia", "menu-chiudi"],
+    "the profiles run on this machine: a remote space gets only a plain terminal");
   finto.proprieta = { overlay: "ov7", menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
   m = v.render(contesto());
   assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-nuova", "menu-chiudi"]);
@@ -445,17 +446,25 @@ test("spazi: the menu of a space shows the picker as a row and every action in t
   assert.deepEqual(finto.comandi.at(-1), ["tab.close", { id: "b" }]);
 });
 
-// The height a drawn tree asks for: fixed heights, paddings and margins as the elements set them;
-// a line of text is its size times gpui's default line height (phi, TextStyle::default).
-function altezza(x, testo) {
+// The height a drawn tree asks for in a popup `largo` px wide: fixed heights, paddings and margins
+// as the elements set them, wrapped rows of square cells; a line of text is its size times gpui's
+// default line height (phi, TextStyle::default).
+function altezza(x, testo, largo) {
   const e = el(x);
   if (typeof e === "string") return testo * 1.618;
   if (!e || typeof e !== "object") return 0;
   const n = (k) => chiamata(e, k)?.[0] ?? 0;
   const size = chiamata(e, "text_size")?.[0] ?? testo;
-  const figli = e.figli.map((f) => altezza(f, size));
-  const contenuto = e.tipo === "h_flex" ? Math.max(0, ...figli) : figli.reduce((s, h) => s + h, 0);
-  const dentro = chiamata(e, "h")?.[0] ?? contenuto + 2 * n("p") + 2 * n("py") + n("pt") + n("pb");
+  const dentroLargo = largo - 2 * n("p") - 2 * n("px");
+  const figli = e.figli.map((f) => altezza(f, size, dentroLargo));
+  let contenuto = e.tipo === "h_flex" ? Math.max(0, ...figli) : figli.reduce((s, h) => s + h, 0);
+  if (e.tipo === "h_flex" && chiamata(e, "flex_wrap") && figli.length) {
+    const lato = chiamata(el(e.figli[0]), "size")[0], gap = n("gap");
+    const righe = Math.ceil(figli.length / Math.floor((dentroLargo + gap) / (lato + gap)));
+    contenuto = righe * lato + (righe - 1) * gap;
+  }
+  const fisso = chiamata(e, "h")?.[0] ?? chiamata(e, "size")?.[0];
+  const dentro = fisso ?? contenuto + 2 * n("p") + 2 * n("py") + n("pt") + n("pb");
   return dentro + 2 * n("my") + n("mt") + n("mb");
 }
 
@@ -467,11 +476,19 @@ test("spazi: the menu's popup is tall enough for every row it shows", () => {
   v.init({}, contesto());
   const m = { tipo: "spazio", id: "s1", nome: "casa", git: "linked", cartella: "/casa/x", remota: false };
   v.apriMenu(m);
-  const { height, props } = finto.overlay.at(-1);
+  const { height, width, props } = finto.overlay.at(-1);
   finto.proprieta = { overlay: "ov9", ...props };
   const menu = cerca(v.render(contesto()), "menu-spazio");
   assert.ok(cerca(menu, "menu-chiudi"), "the last row is drawn");
-  assert.ok(height >= altezza(menu, 16), `popup ${height} px, menu ${altezza(menu, 16)} px: nothing clipped`);
+  assert.ok(height >= altezza(menu, 16, width), `popup ${height} px, menu ${altezza(menu, 16, width)} px: nothing clipped`);
+  // Its first row opens the picker, a popup of its own: every icon and color row fits too.
+  cerca(menu, "menu-picker").click();
+  const selettore = finto.overlay.at(-1);
+  finto.proprieta = { overlay: "ov10", ...selettore.props };
+  const albero = cerca(v.render(contesto()), "selettore");
+  assert.ok(cerca(albero, `colore-${COLORI.at(-1)}`), "the last color is drawn");
+  const serve = altezza(albero, 16, selettore.width);
+  assert.ok(selettore.height >= serve, `popup ${selettore.height} px, picker ${serve} px: nothing clipped`);
 });
 
 test("spazi: the picker saves the icon and the color in shared values, and has no other row", async () => {

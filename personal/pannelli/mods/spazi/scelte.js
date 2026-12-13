@@ -128,7 +128,7 @@ export function vociMenu(m, elenco = []) {
   const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
   return [
     ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],
-    ...agenti.map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
+    ...(m?.remota ? [] : agenti).map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
     "-",
     ["rinomina", "Rinomina", "space.rename", { id: m?.id }],
     ...(m?.cartella ? [["copia", "Copia il percorso", "copia", { testo: m.cartella }]] : []),

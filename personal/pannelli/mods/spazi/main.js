@@ -344,7 +344,7 @@ export default class Spaces extends View {
     const picker = voce("menu-picker", "Icona e colore", () => {
       chiudi();
       const { git: _git, cartella: _c, remota: _r, ...s } = m;
-      openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 220, props: { selettore: s } });
+      openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 244, props: { selettore: s } });
     }).child(div().text_color(t.dim).child("\u203a"));
     const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
     const azioni = vociMenu(m, shared(ELENCO_SCHEDE)).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {

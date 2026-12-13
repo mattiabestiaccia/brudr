@@ -114,6 +114,9 @@ for sezione, tasti in fonte.items():
         if not str(comando(azione)).startswith("pannelli."):
             continue
         tutti = data.setdefault(sezione, {})
+        if not isinstance(tutti, dict):
+            print(f"installa-pannelli: {path}: section {sezione!r} is not an object, panel keys not added there", file=sys.stderr)
+            break
         if tasto not in tutti:
             tutti[tasto] = azione
             aggiunti = True

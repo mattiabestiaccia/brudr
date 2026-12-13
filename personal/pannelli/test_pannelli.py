@@ -1142,6 +1142,26 @@ class ModPannelli(unittest.TestCase):
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
         self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
+    def test_installa_con_sezione_non_oggetto_finisce_e_la_lascia(self):
+        """A keys.json section that is not an object: its keys are skipped, the others merged, the install ends."""
+        d = tempfile.mkdtemp(prefix="pannelli-tasti-sezione-")
+        self.addCleanup(shutil.rmtree, d, True)
+        casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+        os.makedirs(casa)
+        os.makedirs(app)
+        keys = os.path.join(app, "keys.json")
+        with open(keys, "w", encoding="utf-8") as f:
+            json.dump({"global": [], "terminal": {"ctrl-shift-c": "terminal.copy"}}, f)
+        env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+        env.pop("HERDR_APP_HOME", None)
+        r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("'global' is not an object", r.stderr)
+        dopo = json.load(open(keys, encoding="utf-8"))
+        self.assertEqual(dopo["global"], [])
+        impostazioni = json.load(open(os.path.join(app, "settings.json")))
+        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):
         """The blocks the mod puts back are the ones crea-layout writes."""
