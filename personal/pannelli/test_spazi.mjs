@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
 import {
-  vociMenu, altezzaMenu, ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
+  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
 } from "./mods/spazi/scelte.js";
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
@@ -445,11 +445,33 @@ test("spazi: the menu of a space shows the picker as a row and every action in t
   assert.deepEqual(finto.comandi.at(-1), ["tab.close", { id: "b" }]);
 });
 
+// The height a drawn tree asks for: fixed heights, paddings and margins as the elements set them;
+// a line of text is its size times gpui's default line height (phi, TextStyle::default).
+function altezza(x, testo) {
+  const e = el(x);
+  if (typeof e === "string") return testo * 1.618;
+  if (!e || typeof e !== "object") return 0;
+  const n = (k) => chiamata(e, k)?.[0] ?? 0;
+  const size = chiamata(e, "text_size")?.[0] ?? testo;
+  const figli = e.figli.map((f) => altezza(f, size));
+  const contenuto = e.tipo === "h_flex" ? Math.max(0, ...figli) : figli.reduce((s, h) => s + h, 0);
+  const dentro = chiamata(e, "h")?.[0] ?? contenuto + 2 * n("p") + 2 * n("py") + n("pt") + n("pb");
+  return dentro + 2 * n("my") + n("mt") + n("mb");
+}
+
 test("spazi: the menu's popup is tall enough for every row it shows", () => {
-  // 28 px a row and 9 a line, as menuSpazio draws them; the height must hold them all.
-  const voci = vociMenu({ tipo: "spazio", id: "s1", git: "linked", cartella: "/x" }, [{ id: "ccm", nome: "CCM" }]);
-  const righe = voci.filter((v) => v !== "-").length, linee = voci.filter((v) => v === "-").length;
-  assert.ok(altezzaMenu(voci) >= 10 + 24 + 28 + 9 + 28 * righe + 9 * linee, "nothing clipped");
+  const finto = conSchede();
+  globalThis.FINTO = finto;
+  finto.condivisi.set("pannelli.schede", ["ccm", "gptm", "pim", "agm", "ccf", "pif", "agf"].map((id) => ({ id, nome: id.toUpperCase() })));
+  const v = new Spazi();
+  v.init({}, contesto());
+  const m = { tipo: "spazio", id: "s1", nome: "casa", git: "linked", cartella: "/casa/x", remota: false };
+  v.apriMenu(m);
+  const { height, props } = finto.overlay.at(-1);
+  finto.proprieta = { overlay: "ov9", ...props };
+  const menu = cerca(v.render(contesto()), "menu-spazio");
+  assert.ok(cerca(menu, "menu-chiudi"), "the last row is drawn");
+  assert.ok(height >= altezza(menu, 16), `popup ${height} px, menu ${altezza(menu, 16)} px: nothing clipped`);
 });
 
 test("spazi: the picker saves the icon and the color in shared values, and has no other row", async () => {

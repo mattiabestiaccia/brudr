@@ -239,6 +239,14 @@ class Puri(unittest.TestCase):
         self.assertEqual(len(W["controlla"]({}, ci)), 1)
         self.assertEqual(W["controlla"]({"HYPRLAND_INSTANCE_SIGNATURE": "x"}, lambda n: None), ["hyprctl", "chromium"])
 
+    def test_comando_app(self):
+        ci = lambda nome: "/bin/" + nome
+        self.assertEqual(W["comando_app"]({"BRUDR_APP_CLI": "/x/brudr"}, os.getpid(), ci), "/x/brudr")
+        self.assertEqual(W["comando_app"]({}, os.getpid(), ci), "/bin/brudr")
+        # Not in PATH: the running app's own binary (here, this Python), or nothing for a gone process.
+        self.assertEqual(W["comando_app"]({}, os.getpid(), lambda n: None), os.path.realpath(sys.executable))
+        self.assertIsNone(W["comando_app"]({}, 2 ** 31, lambda n: None))
+
 
 class ConFinti(unittest.TestCase):
     """The helper as brudr runs it, against the fakes."""

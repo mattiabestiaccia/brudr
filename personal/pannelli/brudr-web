@@ -216,14 +216,21 @@ def controlla(env, which=shutil.which):
     return manca
 
 
-def comando_app(env, which=shutil.which):
-    """The app's command line program: brudr on Linux, herdr-app where brudr isn't."""
-    return env.get("BRUDR_APP_CLI") or which("brudr") or which("herdr-app")
+def comando_app(env, pid, which=shutil.which):
+    """The app's command line program: brudr on Linux, herdr-app where brudr isn't, else
+    the running app's own binary (PATH may lack ~/.local/bin)."""
+    cli = env.get("BRUDR_APP_CLI") or which("brudr") or which("herdr-app")
+    if cli:
+        return cli
+    try:
+        return os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")
+    except OSError:
+        return None
 
 
-def nascondi_pannello(env):
+def nascondi_pannello(env, pid):
     """Hides brudr's panel column, where the web blocks are. Errors only go to stderr."""
-    cli = comando_app(env)
+    cli = comando_app(env, pid)
     if not cli:
         print("brudr-web: no brudr command to hide the panel", file=sys.stderr)
         return
@@ -378,7 +385,7 @@ class Aiutante:
                     p.nascosto = True  # brudr's hide comes next; nothing to place meanwhile
                     chiusi_a_mano = True
         if chiusi_a_mano:
-            nascondi_pannello(self.env)
+            nascondi_pannello(self.env, self.pid)
         presi = {p.indirizzo for p in self.pannelli.values() if p.indirizzo}
         ora = time.monotonic()
         # A launcher that found no running Chromium (it was ending) became the main process.
