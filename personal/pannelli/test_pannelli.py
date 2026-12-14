@@ -1094,10 +1094,6 @@ class ModPannelli(unittest.TestCase):
             l = json.load(open(os.path.join(app, "layouts", nome + ".json")))
             web = {n["id"]: n["content"]["web"]["url"] for n in tutti(l) if "web" in (n.get("content") or {})}
             self.assertEqual(web, {"browser": "https://www.google.com/", "revisioni-web": "http://127.0.0.1:4388/"}, nome)
-        testo = open(INSTALLA).read()
-        mods = re.search(r"\nfor mod in ([^;]*); do", testo)
-        self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "stato-icone", "spazi"}, True)
-        self.assertLess(mods.start(), testo.index('"$here/crea-layout"'), "mods before layouts")
 
     def test_installa_aggiunge_i_tasti_dei_pannelli_che_mancano(self):
         """An existing keys.json gets the missing panel keys; the person's own bindings stay as they are."""

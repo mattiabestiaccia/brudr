@@ -135,9 +135,11 @@ export default class Spaces extends View {
     for (const state of Object.values(this.reconnecting)) state.busy = false;
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     // Each machine's system, by name ("" for this computer): { kernel, distro }. Kept, so a
-    // machine away still shows its logo; asked again once per start (`chiesti`).
+    // machine away still shows its logo; asked again once per connection (`chiesti`: name → target).
     this.sistemi = JSON.parse(localStorage.getItem("spazi.sistemi") ?? "{}");
-    this.chiesti = new Set();
+    this.chiesti = new Map();
+    // Each other machine's home, by name, as it answered on its current connection.
+    this.case = new Map();
     // Spaces whose tabs are folded, kept like the machines.
     this.piegati = new Set(JSON.parse(localStorage.getItem("spazi.piegati") ?? "[]"));
     // First mates whose workers are folded (a click on the icon), for this run only.
@@ -208,22 +210,29 @@ export default class Spaces extends View {
   refreshMachines(cx) {
     cx.spawn(async cx => {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
-      for (const m of [null, ...this.machines.filter((k) => k.state === "connected").map((k) => k.name)]) this.conosci(m, cx);
+      const connesse = this.machines.filter((k) => k.state === "connected");
+      for (const [k, target] of this.chiesti) {
+        if (k && !connesse.some((c) => c.name === k && c.target === target)) { this.chiesti.delete(k); this.case.delete(k); }
+      }
+      for (const m of [null, ...connesse]) this.conosci(m, cx);
       cx.notify();
     });
   }
 
   // A new space on a machine (null: this computer); on another machine, in its home.
   nuovoSpazio(m) {
-    const casa = m ? this.sistemi[m]?.casa : null;
+    const casa = m ? this.case.get(m) : null;
     run("space.new", casa ? { machine: m, folder: casa } : { machine: m ?? "" });
   }
 
-  // Asks a machine (null: this computer) for its system, once; again later if it couldn't answer.
-  conosci(m, cx) {
+  // Asks a machine (null: this computer) for its system, once per connection; again later if it
+  // couldn't answer.
+  conosci(machine, cx) {
+    const m = machine?.name ?? null;
     const chiave = m ?? "";
     if (this.chiesti.has(chiave)) return;
-    this.chiesti.add(chiave);
+    const target = machine?.target;
+    this.chiesti.set(chiave, target);
     cx.spawn(async (cx) => {
       try {
         const piattaforma = m ? null : window().platform;
@@ -236,13 +245,16 @@ export default class Spaces extends View {
         const distro = kernel === "Linux" ? distroDi(await readTextFile("/etc/os-release", { on: m })) : null;
         // Another machine's home: a space made there starts in it. Without a folder the app's
         // terminal starts where that machine's core started, `/` on a Mac under launchd.
-        let casa = m ? this.sistemi[chiave]?.casa ?? null : null;
         if (m) {
           const r = await exec("sh", ["-c", "cd && pwd"], { on: m, timeout: 5000 }).catch(() => null);
-          if (r?.code === 0 && r.stdout.trim().startsWith("/")) casa = r.stdout.trim();
+          const casa = r?.code === 0 && r.stdout.trim().startsWith("/") ? r.stdout.trim() : null;
+          if (this.chiesti.get(chiave) === target) {
+            if (casa) this.case.set(m, casa);
+            else this.case.delete(m);
+          }
         }
         const prima = JSON.stringify(this.sistemi[chiave] ?? null);
-        this.sistemi[chiave] = casa ? { kernel, distro, casa } : { kernel, distro };
+        this.sistemi[chiave] = { kernel, distro };
         if (JSON.stringify(this.sistemi[chiave]) !== prima) {
           localStorage.setItem("spazi.sistemi", JSON.stringify(this.sistemi));
           cx.notify();
