@@ -1128,6 +1128,32 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(open(keys, encoding="utf-8").read(), testo, "a second install changes nothing")
 
+    def test_installa_sposta_le_impostazioni_di_prima_dell_aggiornamento(self):
+        """A settings.json from before the December 2026 update: the list in `layouts` becomes
+        `offered_layouts` and `line_height` becomes `terminal_line_height`; the rest stays. Upstream's
+        `layouts` object and an existing `terminal_line_height` are left as they are."""
+        casi = [
+            ({"layouts": ["main", "brudr-verticale-2"], "line_height": 1.3, "font_size": 15},
+             {"offered_layouts": ["main", "brudr-verticale-2"], "terminal_line_height": 1.3, "font_size": 15}),
+            ({"layouts": {"main": {"sidebar": "right"}}, "terminal_line_height": 1.1, "line_height": 1.3},
+             {"layouts": {"main": {"sidebar": "right"}}, "terminal_line_height": 1.1,
+              "offered_layouts": ["main", "brudr-verticale-2"]}),
+        ]
+        for prima, dopo in casi:
+            with self.subTest(prima=prima):
+                d = tempfile.mkdtemp(prefix="pannelli-impostazioni-")
+                self.addCleanup(shutil.rmtree, d, True)
+                casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+                os.makedirs(casa)
+                os.makedirs(app)
+                with open(os.path.join(app, "settings.json"), "w", encoding="utf-8") as f:
+                    json.dump(prima, f)
+                env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+                env.pop("HERDR_APP_HOME", None)
+                r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.load(open(os.path.join(app, "settings.json"), encoding="utf-8")), dopo)
+
     def test_installa_con_keys_json_non_valido_finisce_e_lo_lascia(self):
         """A keys.json that is not JSON: no keys added, the file as it was, and the install goes to the end."""
         d = tempfile.mkdtemp(prefix="pannelli-tasti-rotti-")

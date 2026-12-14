@@ -86,9 +86,13 @@ A broken edit keeps the last good version and reports the error.
 
 Ctrl+Shift+P shows every command and its key (Cmd+Shift+P on macOS). Change any key in `keys.json`; see [the keys section](defaults/AGENTS.md#keys-keysjson) of the mod guide for the format, including JSON objects for named, typed command arguments.
 
+On macOS, Cmd+A selects the terminal's whole screen and scrollback, ready for Cmd+C.
+In vim and other alternate-screen apps, it selects only that screen.
+Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys.json` if desired.
+
 ## Resize a pane
 
-`pane.resize` gives the focused pane, or `pane`, a share of its nearest row's width (`width`, 0 to 1) and of its nearest column's height (`height`, 0 to 1, or `"max"`). Shares are measured on the shown tab, so only its panes can be resized. `"max"` shrinks the column's other panes to their minimum: 24 px, or their `min` when that is larger. Give one or both. A size the pane has no row or column for is skipped (a pane alone in its column gets only the width); the call fails only when nothing is left to do.
+`pane.resize` gives the focused pane, or `pane`, a share of its nearest row's width (`width`, 0 to 1) and of its nearest column's height (`height`, 0 to 1, or `"max"`). Shares are measured on the shown tab, so only its panes can be resized. `"max"` shrinks the column's other panes to their minimum: 24 px, or their `min` when that is larger. Give one or both. A size the pane has no row or column for is skipped (a pane alone in its column gets only the width); the call fails only when nothing is left to do. With `direction` (left, right, up, down) it moves the nearest border by `px` instead, as upstream does.
 
 ```sh
 herdr-app do pane.resize '{"width":0.6,"height":"max"}'
@@ -97,10 +101,6 @@ herdr-app do pane.resize '{"width":0.6,"height":"max"}'
 Repeating the same call on the same pane puts back the sizes from before the first call. Any change to the tab's arrangement (a split, a close, a move, a dragged divider) makes the next call start over. That memory lives in the app only, so a restart forgets it; the new sizes are saved like a divider drag.
 
 `herdr-app do` talks to the window of the app home it finds: `HERDR_APP_HOME` when it is set, else `~/.config/herdr-app`. To reach the brudr window (the personal build), set `HERDR_APP_HOME` to that build's app home before running `herdr-app do`.
-
-On macOS, Cmd+A selects the terminal's whole screen and scrollback, ready for Cmd+C.
-In vim and other alternate-screen apps, it selects only that screen.
-Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys.json` if desired.
 
 [Layouts and mods](docs/mods.md) · [Commands](docs/commands.md)
 

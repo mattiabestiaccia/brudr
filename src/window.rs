@@ -8779,6 +8779,45 @@ export default class extends View {
     }
 
     #[test]
+    fn panes_resize_to_a_share_without_a_direction() {
+        in_own_process("pane_resize_without_direction_takes_shares");
+    }
+
+    #[gpui::test]
+    fn pane_resize_without_direction_takes_shares(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("pane_resize_without_direction_takes_shares") {
+            return;
+        }
+        let (view, cx) = open_window(cx, "unused", "", json!({
+            "id": "root", "type": "block", "content": { "tab": "active" }
+        }));
+        cx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(600.0)));
+        let mut split = crate::model::Tab::new("tb1", "", "p1", "t1");
+        split.root.split("p1", super::Axis::Row, crate::model::pane("p2", "t2"), "row".into());
+        view.update_in(cx, |this, window, cx| {
+            this.model.add_space("sp1", "", "/tmp", split);
+            this.documents.entry(String::new()).or_default().available = true;
+            this.sync(window, cx);
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let sizes = |this: &super::AppWindow| serde_json::to_value(&this.model.tab("tb1").unwrap().root).unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let before = sizes(this);
+            let r = this.run_as("pane.resize", json!({ "pane": "p1", "width": 0.6 }), false, window, cx);
+            assert!(r.get("error").is_none(), "a width alone is the share form: {r}");
+            assert_ne!(sizes(this), before, "the row's shares changed");
+            let r = this.run_as("pane.resize", json!({ "pane": "p1", "direction": null, "width": 0.6 }), false, window, cx);
+            assert!(r.get("error").is_none(), "a null direction is the share form too: {r}");
+            assert_eq!(sizes(this), before, "the same share call again puts back the sizes from before");
+            let r = this.run_as("pane.resize", json!({ "pane": "p1" }), false, window, cx);
+            let error = r.get("error").map(ToString::to_string).unwrap_or_default();
+            assert!(error.contains("needs a direction, or width, height or both"), "{r}");
+            assert_eq!(sizes(this), before);
+        });
+    }
+
+    #[test]
     fn panes_take_names() {
         in_own_process("pane_rename_names_and_clears");
     }

@@ -583,7 +583,7 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wsl: Option<String>,
     pub sounds: Sounds,
-    /// The person's `layouts`: the ones offered (empty: all).
+    /// The person's `offered_layouts` (personal build): the ones offered (empty: all).
     pub offered_layouts: Vec<String>,
 }
 

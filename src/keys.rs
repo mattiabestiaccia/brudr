@@ -47,6 +47,8 @@ const SHIPPED_MACOS_KEYS: &[&str] = &[
     // Personal build: before window.fullscreen (ctrl-cmd-f) was added.
     include_str!("keys/shipped/v0.1.12-keys.macos.json"),
     include_str!("keys/shipped/v0.1.15-keys.macos.json"),
+    // Personal build: with window.fullscreen (ctrl-cmd-f), before cmd-m and cmd-a.
+    include_str!("keys/shipped/v0.1.21-personal-keys.macos.json"),
 ];
 
 #[derive(serde::Deserialize)]
