@@ -859,56 +859,38 @@ test("spazi: the agent's menu, a popup of this mod; its entries", async () => {
   assert.ok(o.height >= altezza(cerca(menu.render(contesto()), "menu-agente"), 16, o.width), "nothing clipped");
 });
 
+// Clicks a machine's "+" (or its empty row's "New space") and returns the space.new it ran.
+async function nuovo(finto, v, cx, id) {
+  cerca(await disegna(v, cx), id).click({ stop_propagation() {} }, cx);
+  await disegna(v, cx);
+  return finto.comandi.filter(([n]) => n === "space.new").at(-1)?.[1] ?? null;
+}
+
 test("spazi: the + of another machine makes the space in that machine's home, not where its core started", async () => {
   const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin", casa: "/Users/qualcuno" } } });
   const { v, cx } = await avvia(finto);
-  const albero = await disegna(v, cx);
-  cerca(albero, "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
-  cerca(albero, "machine-add-local").click({ stop_propagation() {} }, cx);
-  assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new"), [
-    ["space.new", { machine: "mac-mini", folder: "/Users/qualcuno" }],
-    ["space.new", { machine: "" }],
-  ], "the Mac's home; this computer keeps brudr's own choice");
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/Users/qualcuno" }, "the Mac's home");
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-local"), { machine: "" }, "this computer keeps brudr's own choice");
+  assert.ok(!finto.esecuzioni.some(([c, , on]) => c === "sh" && on === null), "this computer is not asked");
+  finto.spazi = [{ id: "s1", name: "casa", active: true, machine: null, tabs: [] }];
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-new-mac-mini"), { machine: "mac-mini", folder: "/Users/qualcuno" }, "its empty row too");
 });
 
-test("spazi: a machine that comes back, or another one under the same name, is asked its home again", async () => {
+test("spazi: the home is asked at each click, so a machine whose home changed gets the new one", async () => {
   const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin", casa: "/Users/a" } } });
   const { v, cx } = await avvia(finto);
-  const piu = async () => {
-    cerca(await disegna(v, cx), "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
-    return finto.comandi.filter(([n]) => n === "space.new").at(-1)[1];
-  };
-  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/Users/a" });
-  finto.collegate = [];
-  finto.via = [{ name: "mac-mini", state: "unreachable", target: "mac-mini" }];
-  v.refreshMachines(cx);
-  await disegna(v, cx);
-  finto.via = [];
-  finto.collegate = ["mac-mini"];
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/Users/a" });
   finto.remote["mac-mini"] = { kernel: "Linux", osRelease: "ID=arch\n", casa: "/home/b" };
-  v.refreshMachines(cx);
-  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/home/b" }, "reconnected: its new home");
-  finto.collegate = [];
-  finto.via = [{ name: "mac-mini", state: "connected", target: "altro-host" }];
-  finto.remote["mac-mini"] = { kernel: "Darwin", casa: "/Users/c" };
-  v.refreshMachines(cx);
-  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/Users/c" }, "removed and added on another host, never seen away");
-  finto.via = [{ name: "mac-mini", state: "connected", target: "altro-host-2" }];
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/home/b" }, "rebuilt under the same name");
   delete finto.remote["mac-mini"].casa;
-  v.refreshMachines(cx);
-  assert.deepEqual(await piu(), { machine: "mac-mini" }, "no old home when this connection can't say it");
-});
-
-test("spazi: the home is asked first, so the + has it before the rest of the system answers", async () => {
-  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Linux", osRelease: OMARCHY, casa: "/home/a" } } });
-  await avvia(finto);
-  const remote = finto.esecuzioni.filter(([, , on]) => on === "mac-mini").map(([c, a]) => [c, ...a].join(" "));
-  assert.deepEqual(remote.slice(0, 2), ["sh -c cd && pwd", "uname -s"]);
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini" }, "no old home when it can't say it now");
+  finto.remote["mac-mini"].casa = "/home/b";
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/home/b" }, "a failure once is not kept");
 });
 
 test("spazi: a machine that can't say its home gets no folder, so brudr chooses as before", async () => {
   const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin" } } });
   const { v, cx } = await avvia(finto);
-  cerca(await disegna(v, cx), "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
-  assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new"), [["space.new", { machine: "mac-mini" }]]);
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini" });
+  assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new").length, 1, "one space, not one per try");
 });
