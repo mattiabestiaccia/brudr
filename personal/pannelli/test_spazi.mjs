@@ -888,6 +888,20 @@ test("spazi: the home is asked at each click, so a machine whose home changed ge
   assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/home/b" }, "a failure once is not kept");
 });
 
+test("spazi: two clicks on the + before the home answers open one space, and the next click another", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin", casa: "/Users/a" } } });
+  const { v, cx } = await avvia(finto);
+  const albero = await disegna(v, cx);
+  const piu = cerca(albero, "machine-add-mac-mini");
+  piu.click({ stop_propagation() {} }, cx);
+  piu.click({ stop_propagation() {} }, cx);
+  await disegna(v, cx);
+  const nuovi = () => finto.comandi.filter(([n]) => n === "space.new");
+  assert.deepEqual(nuovi(), [["space.new", { machine: "mac-mini", folder: "/Users/a" }]]);
+  assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini", folder: "/Users/a" });
+  assert.equal(nuovi().length, 2, "once answered, a click opens a space again");
+});
+
 test("spazi: a machine that can't say its home gets no folder, so brudr chooses as before", async () => {
   const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin" } } });
   const { v, cx } = await avvia(finto);

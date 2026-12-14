@@ -138,6 +138,8 @@ export default class Spaces extends View {
     // machine away still shows its logo; asked again once per start (`chiesti`).
     this.sistemi = JSON.parse(localStorage.getItem("spazi.sistemi") ?? "{}");
     this.chiesti = new Set();
+    // Other machines whose new space waits for their home: one click, one space.
+    this.creando = new Set();
     // Spaces whose tabs are folded, kept like the machines.
     this.piegati = new Set(JSON.parse(localStorage.getItem("spazi.piegati") ?? "[]"));
     // First mates whose workers are folded (a click on the icon), for this run only.
@@ -218,10 +220,16 @@ export default class Spaces extends View {
   // Mac under launchd. A machine that can't say it gets no folder.
   nuovoSpazio(m, cx) {
     if (!m) return run("space.new", { machine: "" });
+    if (this.creando.has(m)) return;
+    this.creando.add(m);
     cx.spawn(async () => {
-      const r = await exec("sh", ["-c", "cd && pwd"], { on: m, timeout: 5000 }).catch(() => null);
-      const casa = r?.code === 0 && r.stdout.trim().startsWith("/") ? r.stdout.trim() : null;
-      run("space.new", casa ? { machine: m, folder: casa } : { machine: m });
+      try {
+        const r = await exec("sh", ["-c", "cd && pwd"], { on: m, timeout: 5000 }).catch(() => null);
+        const casa = r?.code === 0 && r.stdout.trim().startsWith("/") ? r.stdout.trim() : null;
+        run("space.new", casa ? { machine: m, folder: casa } : { machine: m });
+      } finally {
+        this.creando.delete(m);
+      }
     });
   }
 
