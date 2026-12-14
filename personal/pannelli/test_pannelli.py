@@ -625,8 +625,10 @@ class Layout(unittest.TestCase):
         with open(os.path.join(crate, "Cargo.toml"), "w") as f:
             f.write('[package]\nname = "pannelli-layout-check"\nversion = "0.0.0"\nedition = "2024"\n'
                     '[dependencies]\nserde = { version = "1", features = ["derive"] }\nserde_json = "1"\n')
-        moduli = "".join('#[path = %s] mod %s;\n' % (json.dumps(os.path.join(REPO, "src", n + ".rs")), n)
-                         for n in ("layout", "layout_sync", "persist"))
+        # Linked, not #[path]: layout.rs has a submodule folder (src/layout/), found beside the file.
+        for n in ("layout.rs", "layout_sync.rs", "persist.rs", "layout"):
+            os.symlink(os.path.join(REPO, "src", n), os.path.join(crate, "src", n))
+        moduli = "".join("mod %s;\n" % n for n in ("layout", "layout_sync", "persist"))
         # A binary, not a test: layout.rs's own tests need the whole app.
         with open(os.path.join(crate, "src", "main.rs"), "w") as f:
             f.write("#![allow(dead_code)]\n" + moduli + main_rs)
@@ -995,13 +997,13 @@ class ModPannelli(unittest.TestCase):
             if k != "comandi":
                 self.assertEqual((x["radice"], x["restringibili"], x["falliti"]), ("v_flex", [], []), k)
         self.assertEqual(l["ids"], ["stato-macchina", "stato-ramo", "stato-agenti", "palette"], "the palette last, just above Settings")
-        self.assertEqual(l["testi"], ["This computer", "main", "3 agents · 1 needs you", "Commands", "Ctrl+Shift+P"])
+        self.assertEqual(l["testi"], ["This computer", "main", "3 agents · 1 needs you", "Commands", "Ctrl ⇧ P"])
         self.assertEqual(set(l["suggerimenti"].values()), {None})
         self.assertEqual(l["icone"], ["mods/workspace-chrome/monitor.svg", "mods/workspace-chrome/branch.svg", "mods/terminals-bar/command.svg"])
         self.assertEqual(s["comandi"], [["app.palette", {}]])
         self.assertEqual((b["ids"], b["testi"]), (l["ids"], []), "the rail: icons only")
         self.assertEqual(b["suggerimenti"], {"stato-macchina": "This computer", "stato-ramo": "main",
-                                             "stato-agenti": "3 agents · 1 needs you", "palette": "Ctrl+Shift+P  commands"})
+                                             "stato-agenti": "3 agents · 1 needs you", "palette": "Ctrl ⇧ P  commands"})
         self.assertEqual((rem["ids"], rem["testi"]), (["stato-macchina", "stato-agenti", "palette"], ["server-1", "0 agents", "Commands"]))
         self.assertEqual(rem["icone"], ["mods/workspace-chrome/server.svg", "mods/terminals-bar/command.svg"])
         # The same data and palette hint as Herdr's workspace-status, the same rail as the sidebar's.
