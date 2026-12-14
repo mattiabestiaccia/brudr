@@ -625,8 +625,10 @@ class Layout(unittest.TestCase):
         with open(os.path.join(crate, "Cargo.toml"), "w") as f:
             f.write('[package]\nname = "pannelli-layout-check"\nversion = "0.0.0"\nedition = "2024"\n'
                     '[dependencies]\nserde = { version = "1", features = ["derive"] }\nserde_json = "1"\n')
-        moduli = "".join('#[path = %s] mod %s;\n' % (json.dumps(os.path.join(REPO, "src", n + ".rs")), n)
-                         for n in ("layout", "layout_sync", "persist"))
+        # Linked, not #[path]: layout.rs has a submodule folder (src/layout/), found beside the file.
+        for n in ("layout.rs", "layout_sync.rs", "persist.rs", "layout"):
+            os.symlink(os.path.join(REPO, "src", n), os.path.join(crate, "src", n))
+        moduli = "".join("mod %s;\n" % n for n in ("layout", "layout_sync", "persist"))
         # A binary, not a test: layout.rs's own tests need the whole app.
         with open(os.path.join(crate, "src", "main.rs"), "w") as f:
             f.write("#![allow(dead_code)]\n" + moduli + main_rs)
@@ -995,13 +997,13 @@ class ModPannelli(unittest.TestCase):
             if k != "comandi":
                 self.assertEqual((x["radice"], x["restringibili"], x["falliti"]), ("v_flex", [], []), k)
         self.assertEqual(l["ids"], ["stato-macchina", "stato-ramo", "stato-agenti", "palette"], "the palette last, just above Settings")
-        self.assertEqual(l["testi"], ["This computer", "main", "3 agents · 1 needs you", "Commands", "Ctrl+Shift+P"])
+        self.assertEqual(l["testi"], ["This computer", "main", "3 agents · 1 needs you", "Commands", "Ctrl ⇧ P"])
         self.assertEqual(set(l["suggerimenti"].values()), {None})
         self.assertEqual(l["icone"], ["mods/workspace-chrome/monitor.svg", "mods/workspace-chrome/branch.svg", "mods/terminals-bar/command.svg"])
         self.assertEqual(s["comandi"], [["app.palette", {}]])
         self.assertEqual((b["ids"], b["testi"]), (l["ids"], []), "the rail: icons only")
         self.assertEqual(b["suggerimenti"], {"stato-macchina": "This computer", "stato-ramo": "main",
-                                             "stato-agenti": "3 agents · 1 needs you", "palette": "Ctrl+Shift+P  commands"})
+                                             "stato-agenti": "3 agents · 1 needs you", "palette": "Ctrl ⇧ P  commands"})
         self.assertEqual((rem["ids"], rem["testi"]), (["stato-macchina", "stato-agenti", "palette"], ["server-1", "0 agents", "Commands"]))
         self.assertEqual(rem["icone"], ["mods/workspace-chrome/server.svg", "mods/terminals-bar/command.svg"])
         # The same data and palette hint as Herdr's workspace-status, the same rail as the sidebar's.
@@ -1083,7 +1085,7 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
         # Only Herdr's main and brudr verticale 2 are offered, on both computers.
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"])
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"])
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         rifatte = json.load(open(os.path.join(app, "settings.json")))
@@ -1126,6 +1128,32 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(open(keys, encoding="utf-8").read(), testo, "a second install changes nothing")
 
+    def test_installa_sposta_le_impostazioni_di_prima_dell_aggiornamento(self):
+        """A settings.json from before the December 2026 update: the list in `layouts` becomes
+        `offered_layouts` and `line_height` becomes `terminal_line_height`; the rest stays. Upstream's
+        `layouts` object and an existing `terminal_line_height` are left as they are."""
+        casi = [
+            ({"layouts": ["main", "brudr-verticale-2"], "line_height": 1.3, "font_size": 15},
+             {"offered_layouts": ["main", "brudr-verticale-2"], "terminal_line_height": 1.3, "font_size": 15}),
+            ({"layouts": {"main": {"sidebar": "right"}}, "terminal_line_height": 1.1, "line_height": 1.3},
+             {"layouts": {"main": {"sidebar": "right"}}, "terminal_line_height": 1.1,
+              "offered_layouts": ["main", "brudr-verticale-2"]}),
+        ]
+        for prima, dopo in casi:
+            with self.subTest(prima=prima):
+                d = tempfile.mkdtemp(prefix="pannelli-impostazioni-")
+                self.addCleanup(shutil.rmtree, d, True)
+                casa, app, bin_ = os.path.join(d, "casa"), os.path.join(d, "app"), os.path.join(d, "bin")
+                os.makedirs(casa)
+                os.makedirs(app)
+                with open(os.path.join(app, "settings.json"), "w", encoding="utf-8") as f:
+                    json.dump(prima, f)
+                env = dict(os.environ, HOME=casa, XDG_CONFIG_HOME=os.path.join(casa, ".config"))
+                env.pop("HERDR_APP_HOME", None)
+                r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.load(open(os.path.join(app, "settings.json"), encoding="utf-8")), dopo)
+
     def test_installa_con_keys_json_non_valido_finisce_e_lo_lascia(self):
         """A keys.json that is not JSON: no keys added, the file as it was, and the install goes to the end."""
         d = tempfile.mkdtemp(prefix="pannelli-tasti-rotti-")
@@ -1144,7 +1172,7 @@ class ModPannelli(unittest.TestCase):
         self.assertIn("keys.json", r.stderr)
         self.assertEqual(open(keys, encoding="utf-8").read(), rotto)
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
     def test_installa_con_sezione_non_oggetto_finisce_e_la_lascia(self):
         """A keys.json section that is not an object: its keys are skipped, the others merged, the install ends."""
@@ -1164,7 +1192,7 @@ class ModPannelli(unittest.TestCase):
         dopo = json.load(open(keys, encoding="utf-8"))
         self.assertEqual(dopo["global"], [])
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):

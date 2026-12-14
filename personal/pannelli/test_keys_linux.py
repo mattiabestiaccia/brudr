@@ -16,8 +16,8 @@ SETTINGS = HERE / "settings.linux.json"
 class LinuxKeysAndSettingsTests(unittest.TestCase):
     def test_settings_linux_has_valid_line_height_and_look(self):
         s = json.loads(SETTINGS.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(s["line_height"], 1.0)
-        self.assertLessEqual(s["line_height"], 2.0)
+        self.assertGreaterEqual(s["terminal_line_height"], 1.0)
+        self.assertLessEqual(s["terminal_line_height"], 2.0)
         self.assertEqual(s["font_ligatures"], False)
         self.assertEqual(s["appearance"], "dark")
 
