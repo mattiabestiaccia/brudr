@@ -478,7 +478,7 @@ export default class Spaces extends View {
   // A tab's panes, and those of them that get an agent's row here (not drawn in someone's tree).
   riquadri(c, ps) {
     const miei = this.perScheda?.get(c.id) ?? ps.filter((p) => p.tab === c.id);
-    const agenti = miei.filter((p) => p.terminal && p.program?.agent);
+    const agenti = miei.filter((p) => p.terminal && (p.program?.agent || this.listed?.has(p.terminal)));
     return { miei, agenti, visibili: agenti.filter((p) => !this.annidati?.has(p.terminal)) };
   }
 

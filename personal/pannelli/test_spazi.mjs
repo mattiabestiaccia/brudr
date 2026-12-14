@@ -679,6 +679,15 @@ test("spazi: agents in their tabs, workers under their first mate, the firstmate
   assert.equal(finto.condivisi.get("agenti.colori"), undefined, "nothing published for a mod that is gone");
 });
 
+test("spazi: an agent that reports its state without its app keeps its row and its workers", async () => {
+  const finto = sessioni();
+  finto.riquadri[0].program = { key: "node", name: "node", agent: false };
+  const { albero } = await avvia(finto);
+  assert.deepEqual(righe(albero), ["space-s1", "scheda-tab-t1", "sub-t2", "sub-t3", "scheda-tab-t4", "scheda-tab-t5", "riquadro-p-t5",
+    "space-vps/s9", "scheda-vps/tab-t7"], "listed by agents(): an agent's row, its workers under it");
+  assert.deepEqual(finto.ordine, ["t1", "t2", "t3", "t4", "t5", "vps/t7"]);
+});
+
 test("spazi: the firstmate space stays when it holds something besides the workers, without their tabs", async () => {
   const finto = sessioni();
   finto.spazi[1].tabs.push({ id: "tab-x", name: "note", named: true, active: false });

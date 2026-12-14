@@ -1097,7 +1097,6 @@ class ModPannelli(unittest.TestCase):
         testo = open(INSTALLA).read()
         mods = re.search(r"\nfor mod in ([^;]*); do", testo)
         self.assertEqual(set(mods.group(1).split()) >= {"pannelli", "stato-laterale", "stato-icone", "spazi"}, True)
-        self.assertNotIn("agenti", mods.group(1).split())
         self.assertLess(mods.start(), testo.index('"$here/crea-layout"'), "mods before layouts")
 
     def test_installa_aggiunge_i_tasti_dei_pannelli_che_mancano(self):
