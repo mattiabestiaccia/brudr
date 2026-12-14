@@ -237,6 +237,10 @@ class Finto {
       return { code: righe ? 0 : 1, stdout: righe, stderr: "" };
     }
     if (cmd === "uname" && args[0] === "-n" && !opts.on && this.host) return { code: 0, stdout: `${this.host}\n`, stderr: "" };
+    if (cmd === "sh" && args.join(" ") === "-c cd && pwd" && opts.on) {
+      const casa = this.remote[opts.on]?.casa;
+      return casa ? { code: 0, stdout: `${casa}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "no home" };
+    }
     if (cmd === "uname" && args[0] === "-s") {
       const r = this.remote[opts.on];
       if (!r) throw new Error("unreachable");
@@ -853,4 +857,23 @@ test("spazi: the agent's menu, a popup of this mod; its entries", async () => {
   assert.equal(cerca(m, "agente-cartella").click ?? null, null);
   // The popup is tall enough for every row.
   assert.ok(o.height >= altezza(cerca(menu.render(contesto()), "menu-agente"), 16, o.width), "nothing clipped");
+});
+
+test("spazi: the + of another machine makes the space in that machine's home, not where its core started", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin", casa: "/Users/qualcuno" } } });
+  const { v, cx } = await avvia(finto);
+  const albero = await disegna(v, cx);
+  cerca(albero, "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
+  cerca(albero, "machine-add-local").click({ stop_propagation() {} }, cx);
+  assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new"), [
+    ["space.new", { machine: "mac-mini", folder: "/Users/qualcuno" }],
+    ["space.new", { machine: "" }],
+  ], "the Mac's home; this computer keeps brudr's own choice");
+});
+
+test("spazi: a machine that can't say its home gets no folder, so brudr chooses as before", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin" } } });
+  const { v, cx } = await avvia(finto);
+  cerca(await disegna(v, cx), "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
+  assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new"), [["space.new", { machine: "mac-mini" }]]);
 });

@@ -213,6 +213,12 @@ export default class Spaces extends View {
     });
   }
 
+  // A new space on a machine (null: this computer); on another machine, in its home.
+  nuovoSpazio(m) {
+    const casa = m ? this.sistemi[m]?.casa : null;
+    run("space.new", casa ? { machine: m, folder: casa } : { machine: m ?? "" });
+  }
+
   // Asks a machine (null: this computer) for its system, once; again later if it couldn't answer.
   conosci(m, cx) {
     const chiave = m ?? "";
@@ -228,8 +234,15 @@ export default class Spaces extends View {
           kernel = r.stdout.trim();
         }
         const distro = kernel === "Linux" ? distroDi(await readTextFile("/etc/os-release", { on: m })) : null;
+        // Another machine's home: a space made there starts in it. Without a folder the app's
+        // terminal starts where that machine's core started, `/` on a Mac under launchd.
+        let casa = m ? this.sistemi[chiave]?.casa ?? null : null;
+        if (m) {
+          const r = await exec("sh", ["-c", "cd && pwd"], { on: m, timeout: 5000 }).catch(() => null);
+          if (r?.code === 0 && r.stdout.trim().startsWith("/")) casa = r.stdout.trim();
+        }
         const prima = JSON.stringify(this.sistemi[chiave] ?? null);
-        this.sistemi[chiave] = { kernel, distro };
+        this.sistemi[chiave] = casa ? { kernel, distro, casa } : { kernel, distro };
         if (JSON.stringify(this.sistemi[chiave]) !== prima) {
           localStorage.setItem("spazi.sistemi", JSON.stringify(this.sistemi));
           cx.notify();
@@ -840,12 +853,12 @@ export default class Spaces extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.nuovoSpazio(m); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run("space.new", { machine: m ?? "" }))
+        .on_click(() => this.nuovoSpazio(m))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
