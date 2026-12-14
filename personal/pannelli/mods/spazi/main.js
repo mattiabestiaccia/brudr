@@ -235,14 +235,6 @@ export default class Spaces extends View {
     this.chiesti.set(chiave, target);
     cx.spawn(async (cx) => {
       try {
-        const piattaforma = m ? null : window().platform;
-        let kernel = piattaforma === "macos" ? "Darwin" : piattaforma === "windows" ? "Windows" : piattaforma === "linux" ? "Linux" : null;
-        if (!kernel) {
-          const r = await exec("uname", ["-s"], { on: m, timeout: 5000 });
-          if (r.code !== 0 || !r.stdout.trim()) throw new Error(r.stderr);
-          kernel = r.stdout.trim();
-        }
-        const distro = kernel === "Linux" ? distroDi(await readTextFile("/etc/os-release", { on: m })) : null;
         // Another machine's home: a space made there starts in it. Without a folder the app's
         // terminal starts where that machine's core started, `/` on a Mac under launchd.
         if (m) {
@@ -253,6 +245,14 @@ export default class Spaces extends View {
             else this.case.delete(m);
           }
         }
+        const piattaforma = m ? null : window().platform;
+        let kernel = piattaforma === "macos" ? "Darwin" : piattaforma === "windows" ? "Windows" : piattaforma === "linux" ? "Linux" : null;
+        if (!kernel) {
+          const r = await exec("uname", ["-s"], { on: m, timeout: 5000 });
+          if (r.code !== 0 || !r.stdout.trim()) throw new Error(r.stderr);
+          kernel = r.stdout.trim();
+        }
+        const distro = kernel === "Linux" ? distroDi(await readTextFile("/etc/os-release", { on: m })) : null;
         const prima = JSON.stringify(this.sistemi[chiave] ?? null);
         this.sistemi[chiave] = { kernel, distro };
         if (JSON.stringify(this.sistemi[chiave]) !== prima) {

@@ -871,6 +871,41 @@ test("spazi: the + of another machine makes the space in that machine's home, no
   ], "the Mac's home; this computer keeps brudr's own choice");
 });
 
+test("spazi: a machine that comes back, or another one under the same name, is asked its home again", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin", casa: "/Users/a" } } });
+  const { v, cx } = await avvia(finto);
+  const piu = async () => {
+    cerca(await disegna(v, cx), "machine-add-mac-mini").click({ stop_propagation() {} }, cx);
+    return finto.comandi.filter(([n]) => n === "space.new").at(-1)[1];
+  };
+  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/Users/a" });
+  finto.collegate = [];
+  finto.via = [{ name: "mac-mini", state: "unreachable", target: "mac-mini" }];
+  v.refreshMachines(cx);
+  await disegna(v, cx);
+  finto.via = [];
+  finto.collegate = ["mac-mini"];
+  finto.remote["mac-mini"] = { kernel: "Linux", osRelease: "ID=arch\n", casa: "/home/b" };
+  v.refreshMachines(cx);
+  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/home/b" }, "reconnected: its new home");
+  finto.collegate = [];
+  finto.via = [{ name: "mac-mini", state: "connected", target: "altro-host" }];
+  finto.remote["mac-mini"] = { kernel: "Darwin", casa: "/Users/c" };
+  v.refreshMachines(cx);
+  assert.deepEqual(await piu(), { machine: "mac-mini", folder: "/Users/c" }, "removed and added on another host, never seen away");
+  finto.via = [{ name: "mac-mini", state: "connected", target: "altro-host-2" }];
+  delete finto.remote["mac-mini"].casa;
+  v.refreshMachines(cx);
+  assert.deepEqual(await piu(), { machine: "mac-mini" }, "no old home when this connection can't say it");
+});
+
+test("spazi: the home is asked first, so the + has it before the rest of the system answers", async () => {
+  const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Linux", osRelease: OMARCHY, casa: "/home/a" } } });
+  await avvia(finto);
+  const remote = finto.esecuzioni.filter(([, , on]) => on === "mac-mini").map(([c, a]) => [c, ...a].join(" "));
+  assert.deepEqual(remote.slice(0, 2), ["sh -c cd && pwd", "uname -s"]);
+});
+
 test("spazi: a machine that can't say its home gets no folder, so brudr chooses as before", async () => {
   const finto = new Finto({ collegate: ["mac-mini"], remote: { "mac-mini": { kernel: "Darwin" } } });
   const { v, cx } = await avvia(finto);
