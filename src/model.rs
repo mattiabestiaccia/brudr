@@ -106,6 +106,9 @@ pub struct Model {
     seq: u64,
     /// Where each terminal works now: its repo (worktrees included) and branch.
     pub folder_info: HashMap<String, FolderInfo>,
+    /// Personal brudr: the shown layout scrolls tabs as columns, so a split to
+    /// the right adds a column beside the target's instead of halving the pane.
+    pub columns: bool,
 }
 
 /// Herdr's attention priority: blocked > done > working > idle > nothing.
@@ -395,8 +398,10 @@ impl Model {
         let machine = self.space_of(target).and_then(|s| s.machine.clone());
         let container = self.fresh_id_on("s", machine.as_deref());
         let new_pane = block.id.clone();
+        let columns = self.columns && axis == Axis::Row;
         let Some(c) = self.tab_of_mut(target) else { return false };
-        if !c.root.split(target, axis, block, container) {
+        let column = columns.then(|| c.root.children().iter().find(|n| n.id == target || n.find(target).is_some()).map(|n| n.id.clone())).flatten();
+        if !c.root.split(column.as_deref().unwrap_or(target), axis, block, container) {
             return false;
         }
         if focus {

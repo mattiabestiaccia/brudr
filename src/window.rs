@@ -5,6 +5,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use crate::hc::Core;
+mod columns;
 mod corners;
 mod floats;
 mod movable;
@@ -551,6 +552,8 @@ pub struct AppWindow {
     bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     web_panels: web_panel::Panels,
     hidden_fit: pane_size::HiddenFit,
+    /// Personal brudr: where each scrolling tab is scrolled to.
+    columns: RefCell<columns::State>,
     drag: Option<Drag>,
     written_layout: String,
     /// The shown layout as its file has it; `chrome` is this plus the clicks
@@ -693,6 +696,7 @@ impl AppWindow {
             bounds: Default::default(),
             web_panels: Default::default(),
             hidden_fit: Default::default(),
+            columns: Default::default(),
             drag: None,
             written_layout: String::new(),
             file_chrome: default_layout("main"),
@@ -3901,6 +3905,15 @@ impl AppWindow {
                     return self.fail("pane.resize needs a direction, or width, height or both");
                 }
                 let Some(pane) = pane else { return self.fail("no pane to resize") };
+                // Under a scrolling layout the width is the column's share of the tab area.
+                let (width, widened) = match width {
+                    Some(share) if self.widen_column(&pane, share) => (None, true),
+                    width => (width, false),
+                };
+                if widened && height.is_none() {
+                    cx.notify();
+                    return;
+                }
                 // Measured on screen as the divider drag measures: sizes are stored unzoomed.
                 let zoom = settings::zoom();
                 let result = {
@@ -5468,7 +5481,7 @@ impl AppWindow {
                     .child("no agents yet. start claude, codex or pi in a terminal")
                     .into_any_element(),
             },
-            Content::Context { pane, .. } => {
+            Content::Context { pane, columns, .. } => {
                 let body = match self.model.active_tab() {
                     Some(tab) => {
                         let style = self.pane_style();
@@ -5477,7 +5490,10 @@ impl AppWindow {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => scope.for_tab(n, &tab.root, style),
                             _ => scope,
                         };
-                        self.render_node(tab.shown(), focused, frame, tab_scope, rendered_dividers, None, cx)
+                        match columns.as_ref().and_then(|spec| self.render_columns(n, tab, spec, focused, frame, tab_scope, rendered_dividers, cx)) {
+                            Some(strip) => strip,
+                            None => self.render_node(tab.shown(), focused, frame, tab_scope, rendered_dividers, None, cx),
+                        }
                     }
                     None if self.documents.get("").is_some_and(|s| s.layout() == "loading") => div().size_full().into_any_element(),
                     None => {
@@ -6541,6 +6557,7 @@ impl Render for AppWindow {
             self.sync_terminal_padding(cx);
         }
         let focused = self.focused_path(window, cx);
+        self.model.columns = self.tab_columns().is_some();
         let mut rendered_dividers = HashSet::new();
         let background = c("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);

@@ -76,7 +76,8 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
 PY
 fi
 python3 -B "$here/crea-layout" "$app_home/layouts/herdr-transparent.json" "$app_home/layouts/brudr-pannelli.json" \
-    "$app_home/layouts/brudr-verticale.json" "$app_home/layouts/brudr-verticale-2.json"
+    "$app_home/layouts/brudr-verticale.json" "$app_home/layouts/brudr-verticale-2.json" \
+    "$app_home/layouts/brudr-scorrimento.json"
 
 # Copy hand keylists and platform defaults for Tasti.
 cp "$here"/tasti/*.json "$app_home/data/pannelli/tasti/"
@@ -128,7 +129,7 @@ if aggiunti:
         f.write("\n")
 PY
 
-# Offer only Herdr's main and brudr verticale 2, on the Mac as on Omarchy: settings.json's
+# Offer only Herdr's main, brudr verticale 2 and its scrolling twin brudr scorrimento, on the Mac as on Omarchy: settings.json's
 # `offered_layouts` (personal build). Other settings are kept; the other layout files stay on disk.
 # Until the December 2026 update from upstream the key was `layouts`, which upstream now uses
 # for each layout's option choices (an object): a list left there is moved away. The personal
@@ -139,7 +140,7 @@ path = sys.argv[1]
 data = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
 if isinstance(data.get("layouts"), list):
     del data["layouts"]
-data["offered_layouts"] = ["main", "brudr-verticale-2"]
+data["offered_layouts"] = ["main", "brudr-verticale-2", "brudr-scorrimento"]
 if "line_height" in data:
     data.setdefault("terminal_line_height", data["line_height"])
     del data["line_height"]

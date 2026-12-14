@@ -257,6 +257,12 @@ impl AppWindow {
         // The absolute bounds canvas already excludes the context border (padding box).
         let (y, x) = padding(context);
         let size = inset(area, 2.0 * x * zoom, 2.0 * y * zoom);
+        // Under a scrolling layout the pane is measured inside its column.
+        let tab = self.model.tab_of(pane).map(|t| t.id.as_str()).unwrap_or_default();
+        let (shown, size) = match self.column_bounds(tab, shown, pane, Bounds::new(Point::default(), size), frame.map(|f| f.style), zoom) {
+            Some((column, bounds)) => (column, bounds.size),
+            None => (shown, size),
+        };
         let size = pane_size(shown, size, pane, frame, focused, zoom)?;
         Some(crate::terminal::grid_size(size, crate::terminal::cell_size(window)))
     }
@@ -273,7 +279,10 @@ impl AppWindow {
         let origin = self.bounds.borrow().get(&context.id)?.origin + point(px(x * zoom), px(y * zoom));
         let bounds = Bounds::new(origin, inset(area, 2.0 * x * zoom, 2.0 * y * zoom));
         let focused = tab.root.path_to(from)?.into_iter().collect();
-        let geometry = |id: &str| block_bounds(&tab.root, bounds, id, frame, &focused, zoom);
+        let geometry = |id: &str| match self.column_bounds(&tab.id, &tab.root, id, bounds, frame, zoom) {
+            Some((column, bounds)) => block_bounds(column, bounds, id, frame, &focused, zoom),
+            None => block_bounds(&tab.root, bounds, id, frame, &focused, zoom),
+        };
         let candidates = tab.root.visible_blocks().into_iter().filter(|n| n.is_pane() && n.id != from)
             .filter_map(|n| Some((n.id.clone(), geometry(&n.id)?)));
         nearest(geometry(from)?, dir, candidates, &self.pane_history)

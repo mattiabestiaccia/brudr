@@ -459,6 +459,30 @@ class Layout(unittest.TestCase):
         r = subprocess.run([sys.executable, "-B", CREA, src, *out], capture_output=True, text=True)
         return (r, *out)
 
+    def test_layout_scorrimento(self):
+        """brudr-scorrimento is brudr-verticale-2 with "columns" on its tab block and its own title;
+        the four-file call still writes brudr-verticale-2 without it."""
+        r, _, _, v2 = self.crea2(json.load(open(TRASPARENTE)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = os.path.dirname(v2)
+        out = [os.path.join(d, n) for n in ("p.json", "v.json", "v2.json", "s.json")]
+        r = subprocess.run([sys.executable, "-B", CREA, os.path.join(d, "src.json"), *out], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        senza, v2b, con = (json.load(open(x)) for x in (v2, out[2], out[3]))
+        self.assertEqual(senza, v2b, "brudr-verticale-2 is the same with or without the fifth file")
+
+        def blocchi(n):
+            yield n
+            for c in n.get("children", []):
+                yield from blocchi(c)
+
+        schede = [n for n in blocchi(con) if (n.get("content") or {}).get("tab")]
+        self.assertEqual(len(schede), 1)
+        self.assertEqual(schede[0]["content"].pop("columns"), {"width": 0.5})
+        self.assertEqual(con.pop("title"), "brudr scorrimento")
+        senza.pop("title")
+        self.assertEqual(con, senza, "nothing else changes")
+
     def test_primi_due_layout_invariati(self):
         """brudr-pannelli and brudr-verticale stay byte for byte as before brudr-verticale-2,
         with or without the fourth file."""
@@ -1085,7 +1109,7 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
         # Only Herdr's main and brudr verticale 2 are offered, on both computers.
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"])
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2", "brudr-scorrimento"])
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         rifatte = json.load(open(os.path.join(app, "settings.json")))
@@ -1146,7 +1170,7 @@ class ModPannelli(unittest.TestCase):
         self.assertIn("keys.json", r.stderr)
         self.assertEqual(open(keys, encoding="utf-8").read(), rotto)
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2", "brudr-scorrimento"], "the steps after the keys still run")
 
     def test_installa_con_sezione_non_oggetto_finisce_e_la_lascia(self):
         """A keys.json section that is not an object: its keys are skipped, the others merged, the install ends."""
@@ -1166,7 +1190,7 @@ class ModPannelli(unittest.TestCase):
         dopo = json.load(open(keys, encoding="utf-8"))
         self.assertEqual(dopo["global"], [])
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2", "brudr-scorrimento"], "the steps after the keys still run")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):

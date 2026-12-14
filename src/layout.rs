@@ -29,6 +29,10 @@ pub enum Content {
         tab: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<PaneFrame>,
+        /// Personal brudr: the tab's top-level panes as columns that scroll
+        /// sideways, instead of sharing the area (window/columns.rs).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<TabColumns>,
     },
     /// An agent's terminal, full size (`"focused"`: the selected agent).
     Agent { agent: String },
@@ -330,6 +334,18 @@ impl Header {
     pub fn bottom(&self) -> bool {
         self.position.as_deref() == Some("bottom")
     }
+}
+
+/// Personal brudr: a tab block that scrolls its panes as columns.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TabColumns {
+    /// A column's width as a share of the tab area (0.1 to 1; default a half).
+    #[serde(default = "half")]
+    pub width: f32,
+}
+
+fn half() -> f32 {
+    0.5
 }
 
 /// How a layout wraps each pane of the tab it shows: a look, and a
@@ -1457,7 +1473,7 @@ mod tests {
         let n: Node = serde_json::from_str(json).unwrap();
         assert_eq!(n.find("sidebar").unwrap().size, Some(Size::Px { px: 260.0 }));
         assert!(n.window_blur && !n.find("sidebar").unwrap().window_blur);
-        assert_eq!(n.find("main").unwrap().content(), Some(&Content::Context { tab: "active".into(), pane: None }));
+        assert_eq!(n.find("main").unwrap().content(), Some(&Content::Context { tab: "active".into(), pane: None, columns: None }));
         let back: Node = serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
         assert_eq!(back, n);
     }
