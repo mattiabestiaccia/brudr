@@ -1083,7 +1083,7 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(mancanti, [], "a missing mod drops the layout from the cycle and falls back to main")
         # Only Herdr's main and brudr verticale 2 are offered, on both computers.
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"])
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"])
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         rifatte = json.load(open(os.path.join(app, "settings.json")))
@@ -1144,7 +1144,7 @@ class ModPannelli(unittest.TestCase):
         self.assertIn("keys.json", r.stderr)
         self.assertEqual(open(keys, encoding="utf-8").read(), rotto)
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
     def test_installa_con_sezione_non_oggetto_finisce_e_la_lascia(self):
         """A keys.json section that is not an object: its keys are skipped, the others merged, the install ends."""
@@ -1164,7 +1164,7 @@ class ModPannelli(unittest.TestCase):
         dopo = json.load(open(keys, encoding="utf-8"))
         self.assertEqual(dopo["global"], [])
         impostazioni = json.load(open(os.path.join(app, "settings.json")))
-        self.assertEqual(impostazioni["layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
+        self.assertEqual(impostazioni["offered_layouts"], ["main", "brudr-verticale-2"], "the steps after the keys still run")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_blocchi_della_mod_uguali_a_quelli_di_crea_layout(self):
