@@ -277,7 +277,7 @@ export const ETICHETTE = { firstmate: "first mate", ship: "worker ship", scout: 
 export const etichettaTipo = (tipo) => ETICHETTE[tipo] ?? "sessione classica";
 
 // The icon of an agent's family (Claude, Codex, Pi, Antigravity: generic shapes, no brand logos,
-// in the spazi mod's icon folder, which draws the same on the tabs); any other agent: a generic one.
+// in this mod's icon folder); any other agent: a generic one.
 export const FAMIGLIE = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
 export const famiglia = (programma) => (programma?.key && FAMIGLIE[programma.key] ? programma.key : "agente");
 export const iconaFamiglia = (programma) => `mods/spazi/icone/famiglia-${famiglia(programma)}.svg`;

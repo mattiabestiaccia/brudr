@@ -1,28 +1,45 @@
 // spazi: the Spaces list of brudr-verticale-2, a copy of the shipped `spaces` mod (which stays as
-// it is). It is the sidebar's one list of places (the Schede section is gone, 12 December 2026):
+// it is). It is the sidebar's one list (the Schede section went on 12 December 2026, the Agents list
+// on 14 December 2026, M86-S40..S43): machines, spaces, tabs, panes with an agent, sessions.
 // - under each machine (always, with this computer's real name), Omarchy and the Mac with their
 //   logo and their name in their color (macchine.js); the machine you work on (the active space's)
 //   has a dot after its name, not a color of its own;
-// - each space with an icon in its color (not its initial), and under it its tabs, each with the
-//   icon of its agent's family colored by the session's kind (the agenti mod publishes the colors)
-//   or a terminal icon (scelte.js); a click on a tab shows it, the shown ones are marked;
-// - right-click on a space or a tab without an agent: its menu (a popup of this mod,
-//   props.menuSpazio): "Icona e colore" opens the picker (props.selettore), then the shipped
-//   actions in one list (scelte.js vociMenu); on an agent's tab: the agent's menu of the agenti mod;
+// - each space with an icon in its color (not its initial), and under it its tabs (the chevron at
+//   the row's right folds them); a click on a tab shows it, the shown ones are marked;
+// - a tab with one pane is one row; a tab with more panes has under it a row for each pane with an
+//   agent (panes with only a shell get none);
+// - an agent's row (a one-pane tab, or a pane) shows the icon of its family (Claude, Codex, Pi,
+//   Antigravity: generic shapes) in its session kind's color (meta red, first mate violet, worker
+//   orange, a plain session grey: tipi.js), its name, and at its right a state dot (waiting for you,
+//   finished, working: Herdr's spinner; idle nothing); on the rail the dot sits in the icon's corner.
+//   Family, kind, terminal, machine, state and since when are in its tooltip;
+// - firstmate's workers sit under their first mate (tipi.js says whose they are), with Herdr's own
+//   sub-agents (their parent), drawn with tree lines; a click on the first mate's icon folds them.
+//   Their tabs are not listed again, and a space holding only such tabs is not listed;
+// - a space's row shows the most urgent dot of its sessions when it is folded, and on the rail;
+// - right-click on a space or a tab: its menu (a popup of this mod, props.menuSpazio): "Icona e
+//   colore" opens the picker (props.selettore), then the shipped actions in one list (scelte.js
+//   vociMenu); on an agent's row: the agent's menu (props.menuAgente): go to its terminal, rename,
+//   copy its last lines, open its folder, pin, close the session (asks first);
 // - the arrow in the header narrows the sidebar to its rail and widens it back; on the rail only
 //   icons and colors, names in tooltips.
-// It publishes each machine's name, logo and color (shared spazi.macchine) for the sidebar's foot.
+// It publishes each machine's name, logo and color (shared spazi.macchine) for the sidebar's foot,
+// and the order of the agents it lists (setAgentOrder) for agent.next and agent.prev.
+// The kind needs a few environment variables of each agent's process (tipi.js CHIAVI): they are read
+// once per process with `grep -z` on /proc/<pid>/environ, only those keys. A worker's kind comes from
+// its task's record in its first mate's home (tipi.js), read once.
 //
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
+// its first terminal is in now, only where unusual: branch, ahead/behind. Click to
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
+import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE, CHIAVE_COLORI_TIPO } from "./scelte.js";
+import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
+import { classifica, coloreTipo, codiceDi, macchinaDi, cartellaDi, leggiAmbiente, leggiMeta, MOTIVO, etichettaTipo, iconaFamiglia, nomeFamiglia, ultimeRighe } from "./tipi.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -36,8 +53,7 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had: the
-// agenti mod's toggle, moved to the top of the sidebar.
+// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
   if (!narrow()) setShared("sidebar.width", width);
@@ -65,18 +81,32 @@ const FALLBACK = 60000;
 // that draws space avatars): one strong color per hue, light and dark alike.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
-// A space speaks up only when something in it needs you.
-export function glyph(status) {
-  return status === "blocked" || status === "done" ? "●" : "·";
-}
+const RILEGGI_MS = 30000; // a task record not found yet is read again after this
+const RIGHE = 60; // "Copia le ultime righe": how many
+const ALTEZZA_MENU_AGENTE = 250;
 
-export function tone(t, status) {
-  return t[status] ?? t.unknown;
+// Urgency of a state: the dot of a folded space is its sessions' most urgent.
+const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+const stato = (s) => (s === "error" ? "blocked" : s);
+export const piuUrgente = (stati) => stati.map(stato).reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
+// A sub-agent without a pane isn't in agents(): its raw word, error counting as blocked. It's never
+// done: it reports to its parent, and the parent's done is the news.
+const kidStatus = (k, listed) => {
+  const s = listed.get(k.address) ?? k.status;
+  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
+};
+
+function duration(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "<1m";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
 export default class Spaces extends View {
   init(_props, cx) {
-    if (props()?.selettore || props()?.menuSpazio) return; // a popup: no list to keep
+    if (props()?.selettore || props()?.menuSpazio || props()?.menuAgente) return; // a popup: no list to keep
     this.host = null; // this computer's name, for its header
     cx.spawn(async (cx) => {
       const r = await exec("uname", ["-n"], { timeout: 5000 }).catch(() => null);
@@ -108,6 +138,20 @@ export default class Spaces extends View {
     // machine away still shows its logo; asked again once per start (`chiesti`).
     this.sistemi = JSON.parse(localStorage.getItem("spazi.sistemi") ?? "{}");
     this.chiesti = new Set();
+    // Other machines whose new space waits for their home: one click, one space.
+    this.creando = new Set();
+    // Spaces whose tabs are folded, kept like the machines.
+    this.piegati = new Set(JSON.parse(localStorage.getItem("spazi.piegati") ?? "[]"));
+    // First mates whose workers are folded (a click on the icon), for this run only.
+    this.piegatiAgenti = new Set();
+    // Each agent's last state and when it changed (ms), kept across restarts: "da" in the tooltip.
+    this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
+    // The environment keys of each agent's process (tipi.js), by address: { pid, env }; env null
+    // while being read or when it can't be (no /proc, another machine unreachable).
+    this.ambienti = new Map();
+    // Each worker's task record (tipi.js), by address: { path, meta, at }; meta null while being
+    // read or when it couldn't be (read again after RILEGGI_MS).
+    this.mete = new Map();
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -168,6 +212,24 @@ export default class Spaces extends View {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
       for (const m of [null, ...this.machines.filter((k) => k.state === "connected").map((k) => k.name)]) this.conosci(m, cx);
       cx.notify();
+    });
+  }
+
+  // A new space on a machine (null: this computer). On another machine, in its home, asked at the
+  // click: without a folder the app's terminal starts where that machine's core started, `/` on a
+  // Mac under launchd. A machine that can't say it gets no folder.
+  nuovoSpazio(m, cx) {
+    if (!m) return run("space.new", { machine: "" });
+    if (this.creando.has(m)) return;
+    this.creando.add(m);
+    cx.spawn(async () => {
+      try {
+        const r = await exec("sh", ["-c", "cd && pwd"], { on: m, timeout: 5000 }).catch(() => null);
+        const casa = r?.code === 0 && r.stdout.trim().startsWith("/") ? r.stdout.trim() : null;
+        run("space.new", casa ? { machine: m, folder: casa } : { machine: m });
+      } finally {
+        this.creando.delete(m);
+      }
     });
   }
 
@@ -321,13 +383,301 @@ export default class Spaces extends View {
     this.apriMenu({ tipo: "spazio", id: w.id, nome: w.name, git, cartella: place(w, panes()) || null, remota: Boolean(w.machine) });
   }
 
-  // Right-click on a tab: an agent's tab gets the agent's menu (agenti), any other the tab's menu.
+  // Right-click on a tab without an agent's row of its own: the tab's menu.
   menuScheda(w, c, a) {
-    if (a.agente) {
-      openOverlay({ mod: "agenti", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: a.agente, tab: c.id } } });
-      return;
-    }
     this.apriMenu({ tipo: "scheda", id: c.id, space: w.id, nome: a.nome });
+  }
+
+  // Right-click on an agent's row: the agent's menu (props.menuAgente: { address, pane, tab }).
+  apriMenuAgente(m) {
+    openOverlay({ mod: "spazi", kind: "popup", width: 250, height: ALTEZZA_MENU_AGENTE, props: { menuAgente: { address: m.address, pane: m.pane ?? null, tab: m.tab ?? null } } });
+  }
+
+  // ---- the sessions: kinds, workers, states (once per render)
+
+  // Reads the environment keys of every agent process not read yet (a new process: its pid
+  // changed). Only the keys in tipi.js CHIAVI come out of grep.
+  leggiAmbienti(cx, all) {
+    for (const t of all) {
+      const pid = t?.foreground?.pid;
+      if (t?.state === "finished" || !Number.isInteger(pid) || t.program?.agent === false) continue;
+      if (this.ambienti.get(t.address)?.pid === pid) continue;
+      this.ambienti.set(t.address, { pid, env: null });
+      const on = macchinaDi(t);
+      cx.spawn(async (cx) => {
+        const r = await exec("grep", ["-a", "-z", "-E", MOTIVO, `/proc/${pid}/environ`], { timeout: 5000, ...(on ? { on } : {}) }).catch(() => null);
+        if (this.ambienti.get(t.address)?.pid !== pid) return;
+        // 1: none of the keys (a plain session); 2 or no answer: unknown.
+        const env = r && (r.code === 0 || r.code === 1) ? leggiAmbiente(r.stdout) : null;
+        this.ambienti.set(t.address, { pid, env });
+        if (env) cx.notify();
+      });
+    }
+  }
+
+  // Reads the task record of every nested worker not read yet, on the first mate's machine.
+  leggiMete(cx) {
+    const ora = Date.now();
+    for (const [address, path] of this.info?.percorsi ?? []) {
+      const x = this.mete.get(address);
+      if (x?.path === path && (x.meta || x.leggendo || ora - x.at < RILEGGI_MS)) continue;
+      this.mete.set(address, { path, meta: null, at: ora, leggendo: true });
+      const on = macchinaDi({ address });
+      cx.spawn(async (cx) => {
+        const testo = await readTextFile(path, on ? { on } : undefined).catch(() => null);
+        if (this.mete.get(address)?.path !== path) return;
+        const meta = leggiMeta(testo);
+        this.mete.set(address, { path, meta, at: Date.now(), leggendo: false });
+        if (meta) cx.notify();
+      });
+    }
+  }
+
+  // Stamps agents whose state changed. Done and idle count as one: looking at a finished agent
+  // turns done into idle, and looking isn't the agent doing anything.
+  track(list, now) {
+    let dirty = false;
+    for (const a of list) {
+      const s = a.status === "done" ? "idle" : a.status;
+      if (this.changed[a.address]?.s === s) continue;
+      this.changed[a.address] = { s, at: now };
+      dirty = true;
+    }
+    if (!dirty) return;
+    // Gone and old: the list alone is empty right after a start.
+    const listed = new Set(list.map((a) => a.address));
+    for (const [k, c] of Object.entries(this.changed)) if (!listed.has(k) && now - c.at > 30 * 86400000) delete this.changed[k];
+    localStorage.setItem("changed", JSON.stringify(this.changed));
+  }
+
+  // Live sub-agents of `addr`, depth first, each with the tree lines in front of it: Herdr's
+  // (their parent) and, under a first mate, its workers (tipi.js). `seen`: no session twice.
+  tree(all, addr, lead = [], seen = new Set([addr])) {
+    const capo = this.info?.capo ?? new Map();
+    const kids = all.filter((k) => (k.parent === addr || capo.get(k.address) === addr) && k.state === "live" && !seen.has(k.address));
+    kids.forEach((k) => seen.add(k.address));
+    return kids.flatMap((k, i) => {
+      const last = i === kids.length - 1;
+      return [
+        { t: k, lines: [...lead, last ? "└" : "├"] },
+        ...this.tree(all, k.address, [...lead, last ? "" : "│"], seen),
+      ];
+    });
+  }
+
+  // Everything the list needs to know of the sessions, read once per render: agents and terminals,
+  // kinds and their colors, whose workers, each agent's tree and who sits in someone else's.
+  sessioni(cx, sp, ps) {
+    const lista = agents();
+    this.perScheda = new Map();
+    for (const p of ps) (this.perScheda.get(p.tab) ?? this.perScheda.set(p.tab, []).get(p.tab)).push(p);
+    const all = terminals();
+    this.agentiVivi = new Map(lista.map((a) => [a.address, a]));
+    this.listed = new Map(lista.map((a) => [a.address, a.status]));
+    this.leggiAmbienti(cx, all);
+    const schede = new Map(sp.flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab.name]));
+    const env = new Map([...this.ambienti].map(([a, x]) => [a, x.env]));
+    const mete = new Map([...this.mete].map(([a, x]) => [a, x.meta]));
+    this.info = classifica(all, env, schede, home(), mete);
+    this.leggiMete(cx);
+    this.scuro = settings()?.dark !== false;
+    this.colori = Object.fromEntries([...this.info.tipi].map(([a, tipo]) => [a, coloreTipo(null, tipo, this.scuro)]).filter(([, c]) => c));
+    this.now = Date.now();
+    this.track(lista, this.now);
+    this.alberi = new Map(lista.map((a) => [a.address, this.tree(all, a.address)]));
+    // A worker (or a sub-agent with a pane) is drawn in its first mate's (its parent's) tree: no row of its own.
+    this.annidati = new Set([...this.alberi.values()].flatMap((s) => s.map((x) => x.t.address)));
+    this.ordine = [];
+  }
+
+  // An agent's state: agents()'s word, else the pane's.
+  statoDi(address, normale = null) {
+    return this.listed?.get(address) ?? normale;
+  }
+
+  // A tab's panes, and those of them that get an agent's row here (not drawn in someone's tree).
+  riquadri(c, ps) {
+    const miei = this.perScheda?.get(c.id) ?? ps.filter((p) => p.tab === c.id);
+    const agenti = miei.filter((p) => p.terminal && (p.program?.agent || this.listed?.has(p.terminal)));
+    return { miei, agenti, visibili: agenti.filter((p) => !this.annidati?.has(p.terminal)) };
+  }
+
+  // A tab whose agents all sit in someone else's tree (a worker's tab): not listed again.
+  nascosta(c, ps) {
+    const { agenti, visibili } = this.riquadri(c, ps);
+    return agenti.length > 0 && visibili.length === 0;
+  }
+
+  // The most urgent state among a space's sessions (its tabs' agents and the trees under them).
+  urgenza(w, ps) {
+    const stati = (w.tabs ?? []).flatMap((c) => this.riquadri(c, ps).visibili).flatMap((p) => [
+      this.statoDi(p.terminal, p.status),
+      ...(this.alberi?.get(p.terminal) ?? []).map((s) => kidStatus(s.t, this.listed)),
+    ]);
+    return piuUrgente(stati);
+  }
+
+  // Its machine: another machine by name, this one by its host name.
+  macchinaAgente(address) {
+    return macchinaDi({ address }) ?? this.host ?? "This computer";
+  }
+
+  // Everything an agent's row doesn't show: family and kind, terminal, machine, since when, state.
+  suggerimento(nome, program, address, status) {
+    const parola = { working: "al lavoro", blocked: "ti aspetta", error: "ti aspetta", done: "finito", idle: "fermo" }[status] ?? status ?? "";
+    const quando = this.changed?.[address]?.at;
+    return [
+      nome,
+      `${nomeFamiglia(program)} · ${etichettaTipo(this.info?.tipi.get(address))} · terminale ${codiceDi({ address })}`,
+      [this.macchinaAgente(address), parola, quando ? `da ${duration((this.now ?? Date.now()) - quando)}` : ""].filter(Boolean).join(" · "),
+    ].join("\n");
+  }
+
+  // The state at a glance (M86-S31, 13 December 2026): a dot at the right of the row, or in the
+  // corner of the icon on the rail. Waiting for you: the blocked color; finished: the done color;
+  // working: Herdr's spinner (mods have no pulse, and a timer would redraw the whole list);
+  // idle: nothing. `id`: the agent's address (or spazio-<space id> for a space's row).
+  pallino(t, status, id, rail = false) {
+    const s = stato(status);
+    if (s === "working") {
+      const spin = svg("mods/workspace-chrome/spinner.svg").id(`stato-${id}`).size(rail ? 9 : 11).flex_none().text_color(t.working).spin(900);
+      return rail ? div().absolute().right(-4).top(-3).rounded_full().bg(t.chrome).child(spin) : spin;
+    }
+    if (s !== "blocked" && s !== "done") return null;
+    const dot = div().id(`stato-${id}`).flex_none().rounded_full().bg(t[s] ?? t.dim);
+    return rail ? dot.absolute().right(-3).top(-2).size(7).border_1().border_color(t.chrome) : dot.size(7).mx(2);
+  }
+
+  peek(addr) {
+    run("terminal.peek", { terminal: addr });
+  }
+
+  // An agent's row, and under it (unless folded) its tree. o: { id, address, program, nome, status,
+  // pl (its indent), h, vista (the shown one), click, pane, tab, marca (the shown tab's mark) }.
+  // A click on a first mate's icon folds its workers.
+  agente(t, o, collapsed) {
+    this.ordine.push(o.address);
+    const subs = this.alberi?.get(o.address) ?? [];
+    const piegato = this.piegatiAgenti.has(o.address);
+    const tip = this.suggerimento(o.nome, o.program, o.address, o.status)
+      + (subs.length ? `\n${piegato ? "Clic sull'icona: mostra" : "Clic sull'icona: nascondi"} ${subs.length} worker` : "");
+    const pic = div().id(`agent-fold-${o.address}`).flex_none()
+      .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
+        cx.stop_propagation();
+        piegato ? this.piegatiAgenti.delete(o.address) : this.piegatiAgenti.add(o.address);
+        cx.notify();
+      }))
+      .child(svg(iconaFamiglia(o.program)).size(collapsed ? 13 : 14).flex_none().text_color(this.colori?.[o.address] ?? t.dim));
+    const dot = this.pallino(t, o.status, o.address, collapsed);
+    const menu = () => this.apriMenuAgente({ address: o.address, pane: o.pane, tab: o.tab });
+    const riga = collapsed
+      ? railCell(h_flex().id(o.id).relative().w(RAIL_CELL).h(24).rounded(6).justify_center().items_center()
+        .when(o.vista, (el) => el.bg(t.raised))
+        .hover((s) => s.bg(t.hover))
+        .tooltip(tip)
+        .on_click(o.click)
+        .on_mouse_down("right", menu)
+        .child(div().relative().flex_none().child(pic).when(Boolean(dot), (el) => el.child(dot)))
+        .when(Boolean(o.marca), (el) => el.child(o.marca)))
+      : h_flex().id(o.id).h(o.h).flex_none().pl(o.pl).pr(8).gap(8).items_center().rounded(7)
+        .text_size(12.5).text_color(o.vista ? t.foreground : t.muted)
+        .when(o.vista, (el) => el.bg(t.raised))
+        .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(tip)
+        .on_click(o.click)
+        .on_mouse_down("right", menu)
+        .child(pic)
+        .child(div().flex_1().min_w(0).truncate().child(o.nome))
+        .when(Boolean(dot), (el) => el.child(dot))
+        .when(!dot && Boolean(o.marca), (el) => el.child(o.marca));
+    return [riga, ...(piegato ? [] : subs.map((s) => this.subRiga(t, s, o.pl, collapsed)))];
+  }
+
+  // A session in an agent's tree: a worker, or a sub-agent of Herdr (with a pane or without one).
+  subRiga(t, s, pl, collapsed) {
+    const k = s.t;
+    const st = kidStatus(k, this.listed);
+    const a = this.agentiVivi?.get(k.address) ?? null;
+    if (a) this.ordine.push(k.address);
+    const nome = this.info?.nomi.get(k.address) || k.name || k.template || k.program?.name || k.address;
+    const tip = this.suggerimento(nome, k.program, k.address, st);
+    const click = () => (a ? run("pane.focus", { terminal: k.address }) : this.peek(k.address));
+    const menu = () => this.apriMenuAgente({ address: k.address, pane: a?.pane, tab: a?.tab });
+    const icona = svg(iconaFamiglia(k.program)).size(collapsed ? 13 : 14).flex_none().text_color(this.colori?.[k.address] ?? t.dim);
+    const dot = this.pallino(t, st, k.address, collapsed);
+    if (collapsed) {
+      return railCell(h_flex().id(`sub-${k.address}`).relative().w(RAIL_CELL).h(22).rounded(6).justify_center().items_center()
+        .when(Boolean(a?.focused), (el) => el.bg(t.raised))
+        .hover((x) => x.bg(t.hover))
+        .tooltip(tip)
+        .on_click(click)
+        .on_mouse_down("right", menu)
+        .child(div().relative().flex_none().child(icona).when(Boolean(dot), (el) => el.child(dot))));
+    }
+    return h_flex().id(`sub-${k.address}`).pl(pl + 5).pr(8).h(24).flex_none().items_center().rounded(7)
+      .text_size(12.5)
+      .when(Boolean(a?.focused), (el) => el.bg(t.raised))
+      .cursor_pointer().hover((x) => x.bg(t.hover))
+      .tooltip(tip)
+      .on_click(click)
+      .on_mouse_down("right", menu)
+      .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
+      .child(div().mr(8).flex_none().child(icona))
+      .child(div().flex_1().min_w(0).truncate().text_color(a?.focused ? t.foreground : t.muted).child(nome))
+      .when(Boolean(dot), (el) => el.child(dot));
+  }
+
+  // The agent's menu (props.menuAgente: { address, pane?, tab? }), opened by a right-click on an
+  // agent's row. "Move to another tab" waits for a command of the app.
+  menuAgente(t) {
+    const { overlay, menuAgente: m } = props();
+    const address = m.address;
+    const rec = terminals().find((x) => x.address === address) ?? null;
+    const agente = agents().find((x) => x.address === address) ?? null;
+    const pane = m.pane ?? agente?.pane ?? null, tab = m.tab ?? agente?.tab ?? null;
+    const remota = macchinaDi({ address });
+    const cartella = cartellaDi(rec);
+    const pinned = Boolean(agente?.pinned ?? rec?.labels?.["herdr.pinned"]);
+    const chiudi = () => closeOverlay(overlay);
+    const voce = (id, testo, azione, { attiva = true, colore = t.foreground } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
+      .text_color(attiva ? colore : t.dim)
+      .when(attiva, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione))
+      .child(div().flex_1().min_w(0).truncate().child(testo));
+    const titolo = [rec?.program ? nomeFamiglia(rec.program) : null, `terminale ${codiceDi({ address })}`, remota].filter(Boolean).join(" · ");
+    return v_flex().id("menu-agente").w_full().p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(titolo))
+      .child(voce("agente-vai", "Vai al terminale", () => { chiudi(); run("pane.focus", pane ? { pane } : { terminal: address }); }))
+      .child(voce("agente-rinomina", "Rinomina", () => { chiudi(); run("tab.rename", { id: tab }); }, { attiva: Boolean(tab) }))
+      .child(voce("agente-copia", "Copia le ultime righe", (_e, cx) => {
+        // The popup stays open until the text is copied: closing it would stop this task.
+        cx.spawn(async (cx) => {
+          const r = await hc(["read", address, "--lines", String(RIGHE)]).catch((e) => ({ code: 1, stderr: String(e) }));
+          if (r?.code === 0) {
+            const testo = ultimeRighe(r.stdout, RIGHE);
+            cx.write_to_clipboard(testo);
+            notify({ title: "Agents", body: `Copiate ${testo ? testo.split("\n").length : 0} righe di ${codiceDi({ address })}`, level: "success", timeout: 3000 });
+          } else notify({ title: "Agents", body: `Righe non lette: ${(r?.stderr || "hc read failed").trim().slice(0, 160)}`, level: "error" });
+          chiudi();
+        });
+      }))
+      // A folder here opens in the system's file manager; another machine's folder isn't on this screen.
+      .child(voce("agente-cartella", "Apri la cartella", () => {
+        chiudi();
+        exec(window()?.platform === "macos" ? "open" : "xdg-open", [cartella]).catch(() => null);
+      }, { attiva: Boolean(cartella) && !remota }))
+      // Pinned is the core's label: the shipped Agents list of the main layout keeps it on top.
+      .child(voce("agente-fissa", pinned ? "Togli da in cima" : "Fissa in cima", () => { chiudi(); run("terminal.pin", { terminal: address, pinned: !pinned }); }))
+      .child(div().h(1).mx(4).my(4).bg(t.border))
+      .child(voce("agente-chiudi", "Chiudi la sessione…", () => {
+        chiudi();
+        openOverlay({ mod: "confirm", kind: "dialog", width: 380, height: 170, props: {
+          title: "Chiudere la sessione?",
+          detail: `Il terminale ${address} finisce, con l'agente che ci gira. Non si annulla.`,
+          command: { name: "terminal.kill", args: { terminal: address } },
+        } });
+      }, { colore: t.blocked }));
   }
 
   apriMenu(m) {
@@ -401,8 +751,8 @@ export default class Spaces extends View {
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(ps) {
+    const sp = spaces();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
@@ -456,9 +806,9 @@ export default class Spaces extends View {
   }
 
   // The rows, under a header per machine (this computer's too, with its real name).
-  grouped(t, collapsed) {
-    const rows = this.ordered();
-    const ps = panes();
+  grouped(t, collapsed, ps) {
+    // A space holding only tabs drawn in someone's tree (a first mate's workers) is not listed.
+    const rows = this.ordered(ps).filter((r) => !(r.w.tabs?.length && r.w.tabs.every((c) => this.nascosta(c, ps))));
     const draw = (r) => (collapsed ? this.compact(r, t, ps) : this.row(r, t, ps));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
@@ -510,12 +860,12 @@ export default class Spaces extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.nuovoSpazio(m, cx); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run("space.new", { machine: m ?? "" }))
+        .on_click((_e, cx) => this.nuovoSpazio(m, cx))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
@@ -571,6 +921,9 @@ export default class Spaces extends View {
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const fill = this.fill(w, t);
     const icona = iconaSpazio(shared(CHIAVE_ICONE), w.id);
+    const schede = (w.tabs ?? []).filter((c) => !this.nascosta(c, ps));
+    const piegato = this.piegati.has(w.id);
+    const dot = piegato ? this.pallino(t, this.urgenza(w, ps), `spazio-${w.id}`) : null;
     const riga = v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -619,29 +972,71 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center()
             .child(svg(icona).size(12).flex_none().text_color("#ffffff"))))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          // Folded, the most urgent of its sessions' states (M86-S42).
+          .when(Boolean(dot), (el) => el.child(dot))
+          .when(schede.length > 0, (el) => el.child(div().id(`spazio-piega-${w.id}`).flex_none().px(2).rounded(4)
+            .text_color(t.dim).hover((x) => x.text_color(t.foreground))
+            .tooltip(piegato ? "Mostra le schede" : "Nascondi le schede")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              piegato ? this.piegati.delete(w.id) : this.piegati.add(w.id);
+              localStorage.setItem("spazi.piegati", JSON.stringify([...this.piegati]));
+              cx.notify();
+            })
+            .child(svg(`mods/workspace-chrome/chevron-${piegato ? "right" : "down"}.svg`).size(11).flex_none()))),
       );
-    return [riga, ...(w.tabs ?? []).map((c) => this.scheda(w, c, t, ps, tree))];
+    return [riga, ...(piegato ? [] : schede.flatMap((c) => this.scheda(w, c, t, ps, tree, false)))];
   }
 
-  // A tab under its space: its agent's family icon in the session kind's color, or the terminal
-  // icon (chosen with the selector); a click shows it. The shown tab of the shown space is
-  // highlighted; every space's shown tab has a dot.
-  scheda(w, c, t, ps, tree) {
-    const a = aspettoScheda(c, ps, shared(CHIAVE_SCHEDE), shared(CHIAVE_COLORI_TIPO));
+  // A tab under its space. With one pane, one row: an agent's (see agente) or, without an agent, the
+  // icon chosen with the selector or the terminal's. With more panes, the tab's row (the chosen icon:
+  // its agents have rows of their own) and under it a row for each pane with an agent (M86-S40).
+  // A click shows it. The shown tab of the shown space is highlighted; every space's shown tab has a
+  // mark. On the rail the same rows as icons.
+  scheda(w, c, t, ps, tree, collapsed) {
+    const { miei, visibili } = this.riquadri(c, ps);
     const vista = w.active && c.active;
-    const attende = c.status === "blocked" || c.status === "done";
-    return h_flex().id(`scheda-${c.id}`).h(26).flex_none().pl(tree ? 48 : 34).pr(8).gap(8).items_center().rounded(7)
-      .text_size(12.5).text_color(vista ? t.foreground : t.muted)
-      .when(vista, (el) => el.bg(t.raised))
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(a.nome)
-      .on_click(() => this.mostra(w, c))
-      .on_mouse_down("right", () => this.menuScheda(w, c, a))
-      .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
-      .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
-      .when(attende, (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[c.status] ?? t.dim)))
-      .when(c.active && !attende, (el) => el.child(div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)));
+    const pl = tree ? 48 : 34;
+    const marca = c.active
+      ? collapsed
+        ? div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim)
+        : div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)
+      : null;
+    const scelte = shared(CHIAVE_SCHEDE);
+    if (miei.length <= 1 && visibili.length === 1) {
+      const p = visibili[0];
+      const a = aspettoScheda(c, ps, scelte, this.colori);
+      return this.agente(t, { id: `scheda-${c.id}`, address: p.terminal, program: p.program, nome: c.zoomed ? `${a.nome} Z` : a.nome,
+        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click: () => this.mostra(w, c), pane: p.pane, tab: c.id, marca }, collapsed);
+    }
+    // The tab's own look: with more panes its agents have their rows, so the selector's icon.
+    const a = miei.length > 1 ? { ...aspettoScheda(c, [], scelte, null), nome: aspettoScheda(c, ps, scelte, null).nome } : aspettoScheda(c, ps, scelte, this.colori);
+    const fila = collapsed
+      ? railCell(h_flex().id(`scheda-${c.id}`).relative().w(RAIL_CELL).h(24).rounded(6).justify_center().items_center()
+        .when(vista, (el) => el.bg(t.raised))
+        .hover((s) => s.bg(t.hover))
+        .tooltip(a.nome)
+        .on_click(() => this.mostra(w, c))
+        .on_mouse_down("right", () => this.menuScheda(w, c, a))
+        .child(svg(a.icona).size(13).flex_none().text_color(a.colore ?? t.dim))
+        .when(Boolean(marca), (el) => el.child(marca)))
+      : h_flex().id(`scheda-${c.id}`).h(26).flex_none().pl(pl).pr(8).gap(8).items_center().rounded(7)
+        .text_size(12.5).text_color(vista ? t.foreground : t.muted)
+        .when(vista, (el) => el.bg(t.raised))
+        .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(a.nome)
+        .on_click(() => this.mostra(w, c))
+        .on_mouse_down("right", () => this.menuScheda(w, c, a))
+        .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
+        .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
+        .when(Boolean(marca), (el) => el.child(marca));
+    if (miei.length <= 1) return [fila];
+    // A row for each pane with an agent; panes with only a shell get none.
+    return [fila, ...visibili.flatMap((p) => this.agente(t, { id: `riquadro-${p.pane}`, address: p.terminal, program: p.program,
+      nome: nomeScheda({ named: false }, p), status: this.statoDi(p.terminal, p.status), pl: pl + 14, h: 24, vista: vista && p.focused,
+      click: () => run("pane.focus", { pane: p.pane }), pane: p.pane, tab: c.id }, collapsed))];
   }
 
   // Shows a tab: its space first when another one shows.
@@ -650,9 +1045,11 @@ export default class Spaces extends View {
     run("tab.select", { id: c.id });
   }
 
-  // On the rail: the space's icon in its color, its status in a corner; under it its tabs' icons.
-  compact({ w, i }, t, ps) {
+  // On the rail: the space's icon in its color, the most urgent state of its sessions in a corner
+  // (M86-S42); under it, unless folded, its rows as icons.
+  compact({ w }, t, ps) {
     const icona = iconaSpazio(shared(CHIAVE_ICONE), w.id);
+    const dot = this.pallino(t, this.urgenza(w, ps), `spazio-${w.id}`, true);
     const spazio = railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -666,22 +1063,12 @@ export default class Spaces extends View {
       .tooltip(w.name)
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
-      .child(h_flex().size(18).flex_none().rounded(5).bg(this.fill(w, t)).items_center().justify_center()
-        .child(svg(icona).size(12).flex_none().text_color("#ffffff")))
-      .child(div().absolute().right(1).top(-3).text_color(tone(t, w.status)).child(glyph(w.status))));
-    const schede = (w.tabs ?? []).map((c) => {
-      const a = aspettoScheda(c, ps, shared(CHIAVE_SCHEDE), shared(CHIAVE_COLORI_TIPO));
-      const vista = w.active && c.active;
-      return railCell(h_flex().id(`scheda-${c.id}`).relative().w(RAIL_CELL).h(24).rounded(6).justify_center().items_center()
-        .when(vista, (el) => el.bg(t.raised))
-        .hover((s) => s.bg(t.hover))
-        .tooltip(a.nome)
-        .on_click(() => this.mostra(w, c))
-        .on_mouse_down("right", () => this.menuScheda(w, c, a))
-        .child(svg(a.icona).size(13).flex_none().text_color(a.colore ?? t.dim))
-        .when(c.active, (el) => el.child(div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim))));
-    });
-    return [spazio, ...schede];
+      .child(div().relative().flex_none()
+        .child(h_flex().size(18).flex_none().rounded(5).bg(this.fill(w, t)).items_center().justify_center()
+          .child(svg(icona).size(12).flex_none().text_color("#ffffff")))
+        .when(Boolean(dot), (el) => el.child(dot))));
+    if (this.piegati.has(w.id)) return [spazio];
+    return [spazio, ...(w.tabs ?? []).filter((c) => !this.nascosta(c, ps)).flatMap((c) => this.scheda(w, c, t, ps, null, true))];
   }
 
   // Choices of spaces and tabs of this computer that are gone; another machine's stay while it is away.
@@ -695,10 +1082,11 @@ export default class Spaces extends View {
     }
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     if (props()?.selettore) return this.selettore(t);
     if (props()?.menuSpazio) return this.menuSpazio(t);
+    if (props()?.menuAgente) return this.menuAgente(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
@@ -713,6 +1101,16 @@ export default class Spaces extends View {
     }
     if (changed) setShared("space.colors", kept);
     this.pota(sp);
+    // The pane snapshot once: every host read copies the whole list into JS.
+    const ps = panes();
+    this.sessioni(cx, sp, ps);
+    const elenco = this.grouped(t, collapsed, ps);
+    // agent.next and agent.prev follow the list as drawn; set only on a change.
+    const ordine = JSON.stringify(this.ordine);
+    if (ordine !== this.ordinePubblicato) {
+      this.ordinePubblicato = ordine;
+      setAgentOrder(this.ordine);
+    }
     // The arrow narrows the sidebar to its rail and widens it back.
     const stringi = div().id("sidebar-stringi").size(26).flex_none().flex().items_center().justify_center().rounded(6)
       .hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -728,6 +1126,6 @@ export default class Spaces extends View {
           .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+        .children(elenco));
   }
 }

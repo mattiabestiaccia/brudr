@@ -11,7 +11,7 @@
 // - spazi.colori: { [space id]: hex }, the selector's color again, read first: space.colors loses
 //   the spaces of a machine that is away, this key keeps them like spazi.icone;
 // - spazi.schede: { [tab id]: { icona?, colore? } }, for tabs without an agent.
-// The session kinds' colors come from the agenti mod (shared agenti.colori: { [address]: color }).
+// The session kinds' colors come from tipi.js, computed by the mod itself ({ [address]: color }).
 
 export const CARTELLA_ICONE = "mods/spazi/icone";
 export const percorsoIcona = (nome) => `${CARTELLA_ICONE}/${nome}.svg`;
@@ -24,7 +24,7 @@ export const COLORI = ["#e5484d", "#e9873a", "#e0b341", "#3fb27f", "#22a99a", "#
 
 export const ICONA_SPAZIO = "cartella", ICONA_TERMINALE = "terminale";
 export const ELENCO_SCHEDE = "pannelli.schede"; // published by the pannelli mod (schede.js ELENCO)
-export const CHIAVE_ICONE = "spazi.icone", CHIAVE_COLORI = "spazi.colori", CHIAVE_SCHEDE = "spazi.schede", CHIAVE_COLORI_TIPO = "agenti.colori";
+export const CHIAVE_ICONE = "spazi.icone", CHIAVE_COLORI = "spazi.colori", CHIAVE_SCHEDE = "spazi.schede";
 
 const valida = (nome) => ICONE.includes(nome);
 const colore = (c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
@@ -71,7 +71,7 @@ export function nomeScheda(tab, capo) {
 /**
  * How a tab looks in the list: { icona (svg path), colore (or null: the caller's normal color),
  * agente (the lead agent's address, or null), nome }.
- * schede: shared spazi.schede; coloriTipo: shared agenti.colori.
+ * schede: shared spazi.schede; coloriTipo: { [address]: color } of the session kinds (tipi.js).
  */
 export function aspettoScheda(tab, riquadri, schede, coloriTipo) {
   const capo = capofila(riquadri, tab.id);

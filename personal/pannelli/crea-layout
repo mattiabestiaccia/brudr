@@ -33,10 +33,11 @@ column and its stack keep their ids, so the mod's keeper and repairs work unchan
 
 brudr-verticale-2 ("brudr verticale 2") is brudr-pannelli with one sidebar, which ctrl-shift-b
 shows and hides (its id stays "sidebar"): sidebar | work. No brand row (logo, search), no footer
-(Settings, Add machine), no tab bar, no status bar. The sidebar, from the top: Spaces with the spazi
-mod (each machine with its name, logo and color, its spaces with an icon and under each space its
-tabs); Agents with the agenti mod (icon and name, colored by the session's kind, workers under their
-first mate); the foot ("sidebar-piede", mod pannelli with props.piede, its only pannelli block): the
+(Settings, Add machine), no tab bar, no status bar, no Agents list. The sidebar, from the top: Spaces
+with the spazi mod, the one list (each machine with its name, logo and color, its spaces with an
+icon, under each space its tabs, under a tab with more panes its panes with an agent; each agent
+colored by its session's kind, with its state, workers under their first mate: M86-S40..S43, 14
+December 2026); the foot ("sidebar-piede", mod pannelli with props.piede, its only pannelli block): the
 machine's icon and the one button of the panels, whose menu has the panels, settings, palette and
 search. The panels' column stays where brudr-pannelli has it (on the right); the mod moves it to the
 bottom in the layout file when asked. Pane headers at the bottom, as in brudr-verticale.
@@ -163,7 +164,7 @@ PIEDE_PX = 44  # one row of two icons
 def verticale2(pannelli):
     """brudr-verticale-2 from the tree crea() made."""
     d = copy.deepcopy(pannelli)
-    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status"), ("spaces", "spaces"), ("agents", "agents"),
+    for id_, mod in (("tabs", "pannelli"), ("status", "workspace-status"), ("spaces", "spaces"),
                      ("brand", "workspace-chrome"), ("sidebar-footer", "workspace-chrome")):
         trovati = [n for n in nodi(d) if n.get("id") == id_]
         if len(trovati) != 1 or (trovati[0].get("content") or {}).get("mod") != mod:
@@ -181,11 +182,10 @@ def verticale2(pannelli):
     if len(teste) != 1:
         raise ValueError("the source must have exactly one tab block with a pane header")
     teste[0]["position"] = TESTATA
-    agenti = [n for n in nodi(d) if n.get("id") == "agents"][0]
-    agenti["content"]["mod"] = "agenti"
     spazi = [n for n in nodi(d) if n.get("id") == "spaces"][0]
     spazi["content"]["mod"] = "spazi"
-    for id_ in ("tabs", "status", "brand", "sidebar-footer"):
+    # The Agents list goes: Spaces shows the agents (M86-S43), and takes the whole column.
+    for id_ in ("tabs", "status", "brand", "sidebar-footer", "agents"):
         togli(d, id_)
     lati = sidebar[0]["children"]
     dopo = [i for i, c in enumerate(lati) if c.get("id") == "sidebar-lists"][0] + 1
