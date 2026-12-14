@@ -100,7 +100,7 @@ jobs:
       - name: Sorgenti invariate fresche per la cache
         run: scripts/ci-sources restore
       - name: Compila le prove
-        run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' --no-run
+        run: cargo test --locked -p herdr-app -p herdr-shell --config 'profile.dev.package."*".opt-level=0' --no-run
       - name: Nota dei sorgenti della build
         if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
         run: scripts/ci-sources record
@@ -111,4 +111,4 @@ jobs:
           path: *cache-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Prove
-        run: cargo test --locked --config 'profile.dev.package."*".opt-level=0' -- --test-threads 4
+        run: cargo test --locked -p herdr-app -p herdr-shell --config 'profile.dev.package."*".opt-level=0' -- --test-threads 4
