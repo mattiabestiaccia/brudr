@@ -93,10 +93,10 @@ Dopo ogni modifica ricaricare e verificare l'assenza di errori:
 hyprctl reload && hyprctl configerrors
 ```
 
-## 4. Scorciatoie e scheda locale a tre pannelli
+## 4. Scorciatoie e terminale nuovo
 
 - `personal/pannelli/keys.linux.json` evita tutti gli accordi `Super` riservati a Hyprland e gli accordi `Alt+j/k` e `Alt+Shift+l` in conflitto con LazyVim e Omarchy.
-- **Nuova scheda locale a tre pannelli** (`12,5%` lato sinistro, `75%` centro con fuoco, `12,5%` lato destro): menu **+** (`nuova-scheda`) oppure `Ctrl+Shift+T` / `Ctrl+Alt+C`. Su Linux i pannelli laterali eseguono `drift --scene rain --duration 0` se `drift` è installato e aprono sempre la shell di login dell'utente (`exec "${SHELL:-/bin/sh}" -l`) senza errori se `drift` manca; negli spazi remoti restano il menu e la scheda standard di Herdr.
+- **Terminale nuovo**: menu **+** (`nuova-scheda`) oppure `Ctrl+Shift+T` / `Ctrl+Alt+C` aprono un terminale solo, vuoto o con il profilo scelto; sotto il layout a scorrimento è una colonna della scheda mostrata. La scheda a tre pannelli con la pioggia di `drift` è stata tolta il 15 dicembre 2026.
 - **Cambio layout**: `Ctrl+Shift+L` (`brudr pannelli`, `brudr verticale` e gli altri layout installati).
 - **Ridimensionamento rapido pane**: `Ctrl+Alt+=` (`60%`) e `Ctrl+Alt+0` (`75%`), oltre a `brudr do pane.resize '{"width":0.6}'`.
 - **Navigazione e scambio pane**: `Ctrl+Alt+h/j/k/l` (o frecce) e `Ctrl+Alt+Shift+h/j/k/l`.

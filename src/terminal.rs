@@ -1252,6 +1252,11 @@ impl TerminalView {
     }
 
     fn scroll(&mut self, ev: &ScrollEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        // Personal brudr: under a scrolling layout a sideways swipe is the strip's
+        // (window/columns.rs), so it is left to bubble up to it.
+        if STRIP_SCROLLS.load(Ordering::Relaxed) && sideways(ev.delta) {
+            return;
+        }
         cx.stop_propagation();
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
@@ -1862,6 +1867,19 @@ fn link_mods(m: &Modifiers) -> bool {
 
 fn local(g: &Grid, p: Point<Pixels>) -> (f32, f32) {
     (f32::from(p.x - g.origin.x).max(0.0), f32::from(p.y - g.origin.y).max(0.0))
+}
+
+/// Personal brudr: the shown layout scrolls its tab as columns, so terminals
+/// leave sideways scrolls to the strip. Set by the window at each frame.
+pub static STRIP_SCROLLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A scroll that goes more sideways than up or down.
+pub fn sideways(delta: ScrollDelta) -> bool {
+    let (x, y) = match delta {
+        ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+        ScrollDelta::Lines(p) => (p.x, p.y),
+    };
+    x.abs() > y.abs()
 }
 
 fn scroll_delta_steps(scrolled: &mut Point<f32>, delta: ScrollDelta, phase: TouchPhase, cell: Size<Pixels>, cols: u16, rows: u16, speed: f32) -> Point<i32> {
@@ -5700,6 +5718,15 @@ mod tests {
         let count = if cfg!(target_os = "macos") { 3 } else { 1 };
         assert_eq!(steps, point(1, -count));
         assert_eq!(super::scroll_mouse_bytes(&mut vt, steps, Modifiers::default(), 15.0, 25.0, (80, 24, 10.0, 20.0)), [b"\x1b[<65;2;2M".repeat(count as usize), b"\x1b[<66;2;2M".to_vec()].concat());
+    }
+
+    #[test]
+    fn a_swipe_is_sideways_only_when_it_goes_more_across_than_up_or_down() {
+        use gpui::{point, px, ScrollDelta};
+        let pixels = |x: f32, y: f32| ScrollDelta::Pixels(point(px(x), px(y)));
+        assert!(super::sideways(pixels(30.0, 4.0)) && super::sideways(pixels(-30.0, -4.0)));
+        assert!(!super::sideways(pixels(4.0, 30.0)) && !super::sideways(pixels(10.0, 10.0)));
+        assert!(super::sideways(ScrollDelta::Lines(point(1.0, 0.0))) && !super::sideways(ScrollDelta::Lines(point(0.0, -1.0))));
     }
 
     #[test]

@@ -144,6 +144,14 @@ impl AppWindow {
         Some((nodes[i], Bounds::new(origin, gpui::size(px(widths[i]), area.size.height))))
     }
 
+    /// Whether a new terminal asked for `space` (none: the active one) can be a
+    /// column: the shown layout scrolls, and the space is the one on screen with
+    /// a pane to stand beside.
+    pub(super) fn new_tab_is_a_column(&self, space: Option<&str>) -> bool {
+        let active = self.model.active_space().map(|s| s.id.as_str());
+        self.tab_columns().is_some() && active.is_some() && space.is_none_or(|s| Some(s) == active) && self.model.focused_pane().is_some()
+    }
+
     /// `pane.resize {width}` under a scrolling layout: the pane's column takes that
     /// share of the area, and the same call again puts it back. False when the
     /// shown layout doesn't scroll or the pane isn't in the shown tab.
@@ -215,12 +223,12 @@ impl AppWindow {
                 .size_full()
                 .overflow_hidden()
                 // A sideways swipe or tilt scrolls the strip; up and down stay with the terminal.
+                // Terminals let it through (terminal.rs, STRIP_SCROLLS).
                 .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
-                    let delta = event.delta.pixel_delta(window.line_height());
-                    let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-                    if dx.abs() <= dy.abs() {
+                    if !crate::terminal::sideways(event.delta) {
                         return;
                     }
+                    let dx = f32::from(event.delta.pixel_delta(window.line_height()).x);
                     this.columns.borrow_mut().nudge(&id, -dx);
                     cx.stop_propagation();
                     cx.notify();

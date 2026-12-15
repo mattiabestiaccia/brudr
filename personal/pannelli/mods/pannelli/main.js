@@ -114,7 +114,7 @@ export default class Pannelli extends View {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    // New tabs with three panes (schede.js): the "+" menu and the keys send "pannelli.scheda-<id>".
+    // New terminals (schede.js): the "+" menu and the keys send "pannelli.scheda-<id>".
     // The menu (mod nuova-scheda) reads the choices from here: one list, in schede.js.
     setShared(ELENCO, schedePer(window()?.platform).map(({ id, nome, programma }) => ({ id, nome, programma })));
     cx.spawn(async (cx) => {
@@ -129,16 +129,7 @@ export default class Pannelli extends View {
         const s = schedaDi(comando, window()?.platform);
         if (!s) continue;
         const attivo = spaces().find((x) => x.active);
-        const h = {
-          run,
-          panes,
-          focused,
-          space: attivo?.id,
-          remoto: Boolean(attivo?.machine),
-          piattaforma: window()?.platform,
-          sleep: (ms) => cx.sleep(ms),
-        };
-        try { await apriScheda(s, h); }
+        try { apriScheda(s, { run, space: attivo?.id, remoto: Boolean(attivo?.machine) }); }
         catch (e) { notify({ title: "pannelli", body: `Nuova scheda ${s.nome}: ${e?.message ?? e}`, level: "error" }); }
       }
     });

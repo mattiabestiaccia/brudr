@@ -3612,8 +3612,14 @@ impl AppWindow {
                 let (title, folder, argv, task) = tab_args();
                 let focus = Self::focus(args).ok_or("tab.new focus is true or false")?;
                 // A person's new tab with no space open starts one.
+                // Personal brudr: `"column": true` asks for a column of the shown tab
+                // when the layout scrolls; anywhere else it is a tab as always.
+                let column = args.get("column").and_then(Value::as_bool).unwrap_or(false)
+                    && focus && task.is_none() && self.new_tab_is_a_column(Self::arg(args, "space"));
                 if person && args.get("space").is_none() && self.model.active_space().is_none() {
                     self.prepare_space("", folder, Some(title), argv, task, None, focus, window)
+                } else if column {
+                    self.prepare_split(None, Axis::Row, argv, folder, window)?
                 } else {
                     self.prepare_tab(Self::owned(args, "space"), title, folder, argv, task, focus, window)?
                 }
@@ -6558,6 +6564,7 @@ impl Render for AppWindow {
         }
         let focused = self.focused_path(window, cx);
         self.model.columns = self.tab_columns().is_some();
+        crate::terminal::STRIP_SCROLLS.store(self.model.columns, std::sync::atomic::Ordering::Relaxed);
         let mut rendered_dividers = HashSet::new();
         let background = c("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);

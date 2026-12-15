@@ -3,8 +3,8 @@
 // A copy of Herdr's `new-menu` (defaults/mods/new-menu, not changed) with the user's
 // choices of 24 November 2026: Terminal and the profiles CCB, PIB, GPB, CCF, PIF in
 // place of the detected agents (no OpenCode, no Cursor); on Linux Omarchy's launchers
-// (SCHEDE_LINUX in schede.js). A choice opens a tab with
-// three panes (rain, the program, rain): the pannelli mod does it (schede.js), so
+// (SCHEDE_LINUX in schede.js). A choice opens one terminal with
+// its program: the pannelli mod does it (schede.js), so
 // this menu only sends "pannelli.scheda-<id>". The choices come from the pannelli
 // mod too, through shared state, so the list lives in one place.
 // New space and the worktree rows are as in new-menu.

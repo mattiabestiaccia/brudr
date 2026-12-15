@@ -116,7 +116,7 @@ export function soloPresenti(valori, ids) {
 // "spazio" | "scheda", id, space, git: "main" | "linked" | null, cartella, remota }; elenco: the
 // new-tab choices the pannelli mod publishes ([{ id, nome }], shared pannelli.schede).
 // Each is [id, label, command, args], or "-" for a line. Commands of their own: "worktree" opens
-// the worktree dialog, "scheda" a new tab with three panes (pannelli), "copia" copies text,
+// the worktree dialog, "scheda" a new terminal with a profile (pannelli), "copia" copies text,
 // "apri" opens a folder in the system's file manager.
 export function vociMenu(m, elenco = []) {
   if (m?.tipo === "scheda") return [
@@ -127,7 +127,8 @@ export function vociMenu(m, elenco = []) {
   ];
   const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
   return [
-    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],
+    // column: under a scrolling layout the terminal joins the shown tab as a column.
+    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id, column: true }],
     ...(m?.remota ? [] : agenti).map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
     "-",
     ["rinomina", "Rinomina", "space.rename", { id: m?.id }],
