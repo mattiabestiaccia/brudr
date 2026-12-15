@@ -106,6 +106,15 @@ Personal brudr: close a strip (the shown one if no id); its tabs are hidden and 
 |---|---|
 | `id` | no |
 
+## `strip.shift`
+
+Personal brudr: move a tab (the active one if none) `by` places along its strip: -1 one to the left, 1 one to the right.
+
+| Argument | Required |
+|---|---|
+| `tab` | no |
+| `by` | yes |
+
 ## `strip.move`
 
 Personal brudr: move a tab (the active one if none) to the end of a strip, from another strip or from hiding; the shown strip stays.

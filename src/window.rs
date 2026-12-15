@@ -3799,7 +3799,7 @@ impl AppWindow {
                     return self.fail(format!("no tab {id:?}"));
                 }
             }
-            "strip.new" | "strip.select" | "strip.close" | "strip.hide" | "strip.move" => {
+            "strip.new" | "strip.select" | "strip.close" | "strip.hide" | "strip.shift" | "strip.move" => {
                 if let Err(e) = self.run_strip(name, a) { return self.fail(e); }
             }
             "tab.select" => {

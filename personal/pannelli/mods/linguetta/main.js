@@ -10,7 +10,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
-import { panes, props, run, theme, home, shared } from "herdr";
+import { panes, props, run, theme, home, shared, strips } from "herdr";
 
 const STATI = { working: "Al lavoro", blocked: "Aspetta te", done: "Ha finito", idle: "Fermo" };
 
@@ -73,8 +73,18 @@ export default class Linguetta extends View {
         .child(this.tasto(t, `l-z-${pane}`, p.zoomed ? "unzoom" : "zoom", p.zoomed ? "Riduci" : "Ingrandisci", "pane.zoom", { pane }))
         .child(div().flex_1())
         .child(this.tasto(t, `l-x-${pane}`, "close", "Chiudi", "pane.close", { pane })));
-    return h_flex().id(`linguetta-fascia-${pane}`).size_full().justify_center().items_end()
+    // The arrows beside the tab move the column one place along its strip (M121, 15 December 2026).
+    const ordine = (strips()?.strips ?? []).find((s) => s.tabs.includes(p.tab))?.tabs ?? [];
+    const posto = ordine.indexOf(p.tab);
+    const freccia = (verso, by, etichetta, puo) => div().id(`linguetta-${verso}-${pane}`).flex_none().h(22).w(20).flex().items_center().justify_center()
+      .rounded_t(6).bg(t.chrome).border(1).border_color(t.border).text_color(puo ? t.muted : t.border)
+      .when(puo, (el) => el.cursor_pointer().tooltip(etichetta).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); run("strip.shift", { tab: p.tab, by }); }))
+      .child(svg(`mods/workspace-chrome/chevron-${verso}.svg`).size(12).flex_none());
+    return h_flex().id(`linguetta-fascia-${pane}`).size_full().gap(3).justify_center().items_end()
+      .child(freccia("left", -1, "Sposta la colonna a sinistra", posto > 0))
       .child(HoverCard.new(`linguetta-carta-${pane}`).anchor("bottom_left").open_delay(200).close_delay(300)
-        .trigger(linguetta).content(scheda));
+        .trigger(linguetta).content(scheda))
+      .child(freccia("right", 1, "Sposta la colonna a destra", posto >= 0 && posto < ordine.length - 1));
   }
 }

@@ -256,6 +256,21 @@ impl State {
         Some(beside)
     }
 
+    /// Moves a tab `by` places along its strip (negative: to the left), as far
+    /// as the strip goes. False when the tab is in no strip or doesn't move.
+    pub(super) fn shift(&mut self, tab: &str, by: i64) -> bool {
+        let Some(id) = self.strip_of(tab).map(str::to_owned) else { return false };
+        let Some(strip) = self.strips.get_mut(&id) else { return false };
+        let Some(i) = strip.order.iter().position(|t| t == tab) else { return false };
+        let to = (i as i64 + by).clamp(0, strip.order.len() as i64 - 1) as usize;
+        if to == i {
+            return false;
+        }
+        let t = strip.order.remove(i);
+        strip.order.insert(to, t);
+        true
+    }
+
     /// Moves a tab to the end of a strip, from another strip or from hiding.
     /// The tabs that were beside it, as `hide` gives them; None when there
     /// is no such strip.
@@ -502,6 +517,12 @@ impl AppWindow {
                 }
                 self.columns.borrow_mut().leave_out(active);
                 beside
+            }
+            "strip.shift" => {
+                let tab = args.get("tab").and_then(Value::as_str).map(str::to_owned).or_else(|| active.clone()).ok_or("no tab")?;
+                let by = args.get("by").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())).ok_or("strip.shift needs by")?;
+                self.columns.borrow_mut().shift(&tab, by);
+                return Ok(());
             }
             "strip.move" => {
                 let id = id.ok_or("strip.move needs id")?;
@@ -917,5 +938,15 @@ mod tests {
         assert_eq!(state.wide("tab"), Some(("a", 0.6)));
         state.toggle_wide("tab", "a", 0.6);
         assert_eq!(state.wide("tab"), None);
+    }
+    #[test]
+    fn a_tab_shifts_along_its_strip_as_far_as_it_goes() {
+        let mut s = State::load(None);
+        s.arrange(&["a", "b", "c"], Some("a"));
+        assert!(s.shift("a", 1));
+        assert_eq!(s.order(s.current()), ["b", "a", "c"]);
+        assert!(s.shift("a", 5));
+        assert_eq!(s.order(s.current()), ["b", "c", "a"]);
+        assert!(!s.shift("a", 1) && !s.shift("b", -1) && !s.shift("x", 1));
     }
 }
