@@ -40,6 +40,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("strip.new", &[], "Personal brudr: open a new, empty strip of the scrolling layout."),
     cmd("strip.select", &[req("id")], "Personal brudr: show a strip of the scrolling layout."),
     cmd("strip.close", &[opt("id")], "Personal brudr: close a strip (the shown one if no id); its tabs are hidden and their terminals keep running."),
+    cmd("strip.move", &[opt("tab"), req("id")], "Personal brudr: move a tab (the active one if none) to the end of a strip, from another strip or from hiding; the shown strip stays."),
     cmd("strip.hide", &[opt("tab")], "Personal brudr: take a tab (the active one if none) out of its strip; its terminals keep running, and focusing the tab shows it again."),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
     cmd("tab.move", &[opt("id"), opt("index"), opt("by")], "Move a tab (the active one if no id) to a position in its space (1 = first), or `by` places left (-) or right (+), wrapping."),

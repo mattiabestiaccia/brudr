@@ -246,6 +246,19 @@ impl State {
         Some(beside)
     }
 
+    /// Moves a tab to the end of a strip, from another strip or from hiding.
+    /// The tabs that were beside it, as `hide` gives them; None when there
+    /// is no such strip.
+    pub(super) fn move_to(&mut self, tab: &str, strip: &str) -> Option<Vec<String>> {
+        if !self.strips.contains_key(strip) {
+            return None;
+        }
+        let beside = self.hide(tab).unwrap_or_default();
+        self.known.insert(tab.to_owned());
+        self.strips.get_mut(strip)?.order.push(tab.to_owned());
+        Some(beside)
+    }
+
     /// The focused tab is out of the strip on screen, and stays out.
     pub(super) fn leave_out(&mut self, active: Option<String>) {
         self.blank = active;
@@ -464,6 +477,24 @@ impl AppWindow {
                     return Ok(());
                 }
                 self.columns.borrow_mut().leave_out(active);
+                beside
+            }
+            "strip.move" => {
+                let id = id.ok_or("strip.move needs id")?;
+                let tab = args.get("tab").and_then(Value::as_str).map(str::to_owned).or_else(|| active.clone()).ok_or("no tab")?;
+                if self.model.tab(&tab).is_none() {
+                    return Err(format!("no tab {tab:?}"));
+                }
+                let mut state = self.columns.borrow_mut();
+                if state.strip_of(&tab) == Some(id) {
+                    return Ok(());
+                }
+                let beside = state.move_to(&tab, id).ok_or_else(|| format!("no strip {id:?}"))?;
+                // The view stays on its strip: a focused tab that left hands the focus on.
+                if active.as_deref() != Some(tab.as_str()) || state.current() == id {
+                    return Ok(());
+                }
+                state.leave_out(active);
                 beside
             }
             _ => return Err(format!("no command {name:?}")),
@@ -708,6 +739,20 @@ mod tests {
         // Focusing a tab of another strip puts that strip on screen.
         state.arrange(&["a", "b", "c", "d"], Some("a"));
         assert_eq!(state.current(), first);
+    }
+
+    #[test]
+    fn a_tab_moves_to_another_strip_and_out_of_hiding() {
+        let mut state = State::load(None);
+        let first = state.current().to_owned();
+        state.arrange(&["a", "b", "c"], Some("a"));
+        let second = state.add(Some("a".into()));
+        state.select(&first, None);
+        assert_eq!(state.move_to("b", &second), Some(ids(&["c", "a"])));
+        state.hide("c");
+        assert_eq!(state.move_to("c", &second), Some(vec![]));
+        assert_eq!((tabs(&state, &first), tabs(&state, &second)), (ids(&["a"]), ids(&["b", "c"])));
+        assert_eq!(state.move_to("a", "nope"), None);
     }
 
     #[test]

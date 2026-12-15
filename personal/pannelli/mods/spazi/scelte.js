@@ -118,13 +118,22 @@ export function soloPresenti(valori, ids) {
 // Each is [id, label, command, args], or "-" for a line. Commands of their own: "worktree" opens
 // the worktree dialog, "scheda" a new terminal with a profile (pannelli), "copia" copies text,
 // "apri" opens a folder in the system's file manager.
-export function vociMenu(m, elenco = []) {
-  if (m?.tipo === "scheda") return [
+// strisce: what strips() gives under a scrolling layout; a tab's menu then moves it to another
+// strip or hides it from its own.
+export function vociMenu(m, elenco = [], strisce = null) {
+  if (m?.tipo === "scheda") {
+    const tutte = strisce?.strips ?? [];
+    const mia = tutte.find((s) => s.tabs.includes(m.id));
+    const sposta = tutte.filter((s) => s !== mia).map((s) => [`striscia-${s.id}`, `Sposta in ${s.name}`, "strip.move", { tab: m.id, id: s.id }]);
+    const nascondi = mia ? [["nascondi", "Nascondi dalla striscia", "strip.hide", { tab: m.id }]] : [];
+    return [
     ["rinomina", "Rinomina", "tab.rename", { id: m.id }],
     ["nuova", "Nuova scheda", "tab.new", { space: m.space }],
+    ...(sposta.length || nascondi.length ? ["-", ...sposta, ...nascondi] : []),
     "-",
     ["chiudi", "Chiudi la scheda", "tab.close", { id: m.id }],
-  ];
+    ];
+  }
   const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
   return [
     ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],

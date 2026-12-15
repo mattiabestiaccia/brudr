@@ -585,6 +585,7 @@ export default class Spaces extends View {
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(tip)
         .on_click(o.click)
+        .when(Boolean(o.premi), (el) => el.on_mouse_down("left", o.premi))
         .on_mouse_down("right", menu)
         .child(pic)
         .child(div().flex_1().min_w(0).truncate().child(o.nome))
@@ -681,7 +682,7 @@ export default class Spaces extends View {
   }
 
   apriMenu(m) {
-    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m, shared(ELENCO_SCHEDE))), props: { menuSpazio: m } });
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m, shared(ELENCO_SCHEDE), strips())), props: { menuSpazio: m } });
   }
 
   // The menu popup (props.menuSpazio): a row that opens the picker, then the actions.
@@ -697,7 +698,7 @@ export default class Spaces extends View {
       openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 244, props: { selettore: s } });
     }).child(div().text_color(t.dim).child("\u203a"));
     const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
-    const azioni = vociMenu(m, shared(ELENCO_SCHEDE)).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {
+    const azioni = vociMenu(m, shared(ELENCO_SCHEDE), strips()).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {
       const [, , comando, argomenti] = v;
       if (comando === "copia") cx?.write_to_clipboard(argomenti.testo);
       chiudi();
@@ -1010,13 +1011,15 @@ export default class Spaces extends View {
           ? div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim)
           : div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)
         : null;
-    const click = () => (st.qui ? run("strip.hide", { tab: c.id }) : this.mostra(w, c));
+    const click = () => { this.trascinata = null; return st.qui ? run("strip.hide", { tab: c.id }) : this.mostra(w, c); };
+    // Dragged onto a strip's row, the tab moves to that strip.
+    const premi = st.attive ? () => { this.trascinata = c.id; } : null;
     const scelte = shared(CHIAVE_SCHEDE);
     if (miei.length <= 1 && visibili.length === 1) {
       const p = visibili[0];
       const a = aspettoScheda(c, ps, scelte, this.colori);
       return this.agente(t, { id: `scheda-${c.id}`, address: p.terminal, program: p.program, nome: c.zoomed ? `${a.nome} Z` : a.nome,
-        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click, pane: p.pane, tab: c.id, marca, sempre: st.attive }, collapsed);
+        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click, premi, pane: p.pane, tab: c.id, marca, sempre: st.attive }, collapsed);
     }
     // The tab's own look: with more panes its agents have their rows, so the selector's icon.
     const a = miei.length > 1 ? { ...aspettoScheda(c, [], scelte, null), nome: aspettoScheda(c, ps, scelte, null).nome } : aspettoScheda(c, ps, scelte, this.colori);
@@ -1035,6 +1038,7 @@ export default class Spaces extends View {
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(a.nome)
         .on_click(click)
+        .when(Boolean(premi), (el) => el.on_mouse_down("left", premi))
         .on_mouse_down("right", () => this.menuScheda(w, c, a))
         .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
@@ -1094,6 +1098,11 @@ export default class Spaces extends View {
           .cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
           .tooltip(s.current ? "Clic destro: chiudi la striscia" : "Clic: mostra. Clic destro: chiudi")
           .on_click(() => run("strip.select", { id: s.id }))
+          .on_mouse_up("left", (_e, cx) => {
+            const tab = this.trascinata;
+            this.trascinata = null;
+            if (tab && !s.tabs.includes(tab)) { cx.stop_propagation(); run("strip.move", { tab, id: s.id }); }
+          })
           .on_mouse_down("right", () => run("strip.close", { id: s.id }))
           .child(div().size(8).rounded(4).flex_none().bg(s.color))
           .child(div().flex_1().min_w(0).truncate().child(s.name))
@@ -1189,7 +1198,7 @@ export default class Spaces extends View {
           .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
       .children(this.righeStrisce(t, collapsed))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.trascinata = null; cx.notify(); })
         .children(elenco));
   }
 }
