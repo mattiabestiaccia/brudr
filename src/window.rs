@@ -3800,6 +3800,8 @@ impl AppWindow {
                     let i = a.get("index").and_then(Value::as_u64)? as usize;
                     self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).nth(i.checked_sub(1)?).map(|c| c.id.clone())
                 });
+                // Personal brudr: asking for the tab left out of its strip brings it back.
+                if let Some(id) = &id { self.columns.borrow_mut().ask(id); }
                 if !id.is_some_and(|id| self.model.select_tab(&id)) {
                     return self.fail("no such tab");
                 }

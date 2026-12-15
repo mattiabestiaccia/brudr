@@ -251,6 +251,24 @@ impl State {
         self.blank = active;
     }
 
+    /// The person asked for a tab: if it is the one left out, it comes back.
+    pub(super) fn ask(&mut self, tab: &str) {
+        if self.blank.as_deref() == Some(tab) {
+            self.blank = None;
+        }
+    }
+
+    /// The column the map marks as the middle one: the one that holds the
+    /// middle of the area, unless the middle falls near its edge or in a gap
+    /// (two columns side by side: none is the middle one).
+    fn middle(widths: &[f32], gap: f32, at: f32) -> Option<usize> {
+        (0..widths.len()).find(|i| {
+            let (start, end) = span(widths, gap, *i);
+            let edge = (end - start) * 0.25;
+            at > start + edge && at < end - edge
+        })
+    }
+
     /// The strip's offset, after bringing the focused column into view when the
     /// focus, the number of columns or the area changed since the last frame.
     fn follow(&mut self, tab: &str, focus: Option<(usize, &str)>, widths: &[f32], gap: f32, viewport: f32) -> f32 {
@@ -392,10 +410,21 @@ impl AppWindow {
         state.order(state.current()).iter().filter_map(|id| self.model.tab(id)).filter(|t| t.settled.is_none()).collect()
     }
 
+    /// Brings the strips up to the tabs there are and to the focused one.
+    fn arrange_strips(&self) {
+        let live: Vec<&str> = self.model.tabs().filter(|t| t.settled.is_none()).map(|t| t.id.as_str()).collect();
+        let active = self.model.active_tab().map(|t| t.id.as_str());
+        self.columns.borrow_mut().arrange(&live, active);
+    }
+
     /// Writes the strips when they changed, and tells the mods.
     pub(super) fn publish_strips(&mut self) -> bool {
         if self.tab_columns().is_none() {
             return false;
+        }
+        // Before the mods read them: a tab shown by a click is lit at once.
+        if self.documents.values().any(|s| s.document.is_some()) {
+            self.arrange_strips();
         }
         let (text, json) = {
             let state = self.columns.borrow();
@@ -519,18 +548,16 @@ impl AppWindow {
         // The map: a dot for each column, lit for the ones on screen, brightest
         // for the one in the middle. A click goes to the column.
         let middle = offset + viewport / 2.0 - lead(&widths, gap, viewport);
-        let near_middle = (0..widths.len()).min_by(|a, b| {
-            let d = |i: usize| { let (s, e) = span(&widths, gap, i); ((s + e) / 2.0 - middle).abs() };
-            d(*a).total_cmp(&d(*b))
-        });
+        let near_middle = State::middle(&widths, gap, middle);
         let ink: Hsla = gpui::rgb(color).into();
-        let mut map = div().absolute().left_0().right_0().bottom_0().h(px(MAP * zoom)).flex().flex_row().items_center().justify_center().gap(px(6.0 * zoom));
+        let mut map = div().absolute().left_0().right_0().bottom_0().h(px(MAP * zoom)).flex().flex_row().items_center().justify_center().gap(px(11.0 * zoom));
         for (i, id) in order.iter().enumerate() {
             let (start, end) = span(&widths, gap, i);
             let on_screen = end > offset + 1.0 && start < offset + viewport - 1.0;
             let (size, fill) = match (Some(i) == near_middle, on_screen) {
-                (true, _) => (8.0, ink),
-                (false, true) => (6.0, ink.opacity(0.45)),
+                (true, _) => (10.0, ink),
+                // With no middle one (two columns side by side) the ones on screen are equals.
+                (false, true) => (6.0, ink.opacity(if near_middle.is_some() { 0.5 } else { 0.9 })),
                 (false, false) => (6.0, c("muted").opacity(0.3)),
             };
             let tab = id.clone();
@@ -681,6 +708,28 @@ mod tests {
         // Focusing a tab of another strip puts that strip on screen.
         state.arrange(&["a", "b", "c", "d"], Some("a"));
         assert_eq!(state.current(), first);
+    }
+
+    #[test]
+    fn the_map_has_a_middle_column_only_when_one_holds_the_middle_of_the_area() {
+        // Two halves on screen: the middle is between them, neither is the middle one.
+        assert_eq!(State::middle(&[500.0; 3], 0.0, 500.0), None);
+        // Scrolled half a column: the second holds the middle.
+        assert_eq!(State::middle(&[500.0; 3], 0.0, 750.0), Some(1));
+    }
+
+    #[test]
+    fn the_tab_left_out_comes_back_when_the_person_asks_for_it() {
+        let mut state = State::load(None);
+        let k = state.current().to_owned();
+        state.arrange(&["a"], Some("a"));
+        state.hide("a");
+        state.leave_out(Some("a".into()));
+        state.arrange(&["a"], Some("a"));
+        assert!(tabs(&state, &k).is_empty());
+        state.ask("a");
+        state.arrange(&["a"], Some("a"));
+        assert_eq!(tabs(&state, &k), ids(&["a"]));
     }
 
     #[test]
