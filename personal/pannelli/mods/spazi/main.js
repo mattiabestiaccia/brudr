@@ -581,11 +581,11 @@ export default class Spaces extends View {
         .when(Boolean(o.marca), (el) => el.child(o.marca)))
       : h_flex().id(o.id).h(o.h).flex_none().pl(o.pl).pr(8).gap(8).items_center().rounded(7)
         .text_size(12.5).text_color(o.vista ? t.foreground : t.muted)
-        .when(o.vista, (el) => el.bg(t.raised))
+        .when(o.vista && !o.sfondo, (el) => el.bg(t.raised))
+        .when(Boolean(o.sfondo), (el) => el.bg(o.sfondo))
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(tip)
         .on_click(o.click)
-        .when(Boolean(o.premi), (el) => el.on_mouse_down("left", o.premi))
         .on_mouse_down("right", menu)
         .child(pic)
         .child(div().flex_1().min_w(0).truncate().child(o.nome))
@@ -871,7 +871,9 @@ export default class Spaces extends View {
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
         .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
-      if (!collapsed && rebuilt) return [head];
+      // On the wide sidebar a box for the machine, its spaces' boxes inside.
+      const scatola = (righe) => [v_flex().id(`scatola-macchina-${m ?? "local"}`).flex_none().mb(6).p(3).rounded(10).border_1().border_color(t.border).children(righe)];
+      if (!collapsed && rebuilt) return scatola([head]);
       const cell = collapsed ? railCell : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
@@ -881,7 +883,8 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      return [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.flatMap(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const righe = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.flatMap(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      return collapsed ? righe : scatola(righe);
     });
   }
 
@@ -988,7 +991,9 @@ export default class Spaces extends View {
             })
             .child(svg(`mods/workspace-chrome/chevron-${piegato ? "right" : "down"}.svg`).size(11).flex_none()))),
       );
-    return [riga, ...(piegato ? [] : schede.flatMap((c) => this.scheda(w, c, t, ps, tree, false)))];
+    // A box for the space, its terminals inside (the machine's box holds it).
+    return [v_flex().id(`scatola-spazio-${w.id}`).flex_none().mb(4).p(2).gap(1).rounded(9).border_1().border_color(t.border)
+      .children([riga, ...(piegato ? [] : schede.flatMap((c) => this.scheda(w, c, t, ps, tree, false)))])];
   }
 
   // A tab under its space. With one pane, one row: an agent's (see agente) or, without an agent, the
@@ -1011,15 +1016,16 @@ export default class Spaces extends View {
           ? div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim)
           : div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)
         : null;
-    const click = () => { this.trascinata = null; return st.qui ? run("strip.hide", { tab: c.id }) : this.mostra(w, c); };
-    // Dragged onto a strip's row, the tab moves to that strip.
-    const premi = st.attive ? () => { this.trascinata = c.id; } : null;
+    const click = () => (st.qui ? run("strip.hide", { tab: c.id }) : this.mostra(w, c));
+    // The row's fill is its strip's color: full on the focused tab, lighter on the others of
+    // the strip on screen, faint on a tab of another strip. A hidden tab has none.
+    const sfondo = st.mia ? st.mia.color + (fuoco ? "80" : st.qui ? "47" : "1f") : null;
     const scelte = shared(CHIAVE_SCHEDE);
     if (miei.length <= 1 && visibili.length === 1) {
       const p = visibili[0];
       const a = aspettoScheda(c, ps, scelte, this.colori);
       return this.agente(t, { id: `scheda-${c.id}`, address: p.terminal, program: p.program, nome: c.zoomed ? `${a.nome} Z` : a.nome,
-        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click, premi, pane: p.pane, tab: c.id, marca, sempre: st.attive }, collapsed);
+        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click, sfondo, pane: p.pane, tab: c.id, marca, sempre: st.attive }, collapsed);
     }
     // The tab's own look: with more panes its agents have their rows, so the selector's icon.
     const a = miei.length > 1 ? { ...aspettoScheda(c, [], scelte, null), nome: aspettoScheda(c, ps, scelte, null).nome } : aspettoScheda(c, ps, scelte, this.colori);
@@ -1034,11 +1040,11 @@ export default class Spaces extends View {
         .when(Boolean(marca), (el) => el.child(marca)))
       : h_flex().id(`scheda-${c.id}`).h(26).flex_none().pl(pl).pr(8).gap(8).items_center().rounded(7)
         .text_size(12.5).text_color(vista ? t.foreground : t.muted)
-        .when(vista, (el) => el.bg(t.raised))
+        .when(vista && !sfondo, (el) => el.bg(t.raised))
+        .when(Boolean(sfondo), (el) => el.bg(sfondo))
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(a.nome)
         .on_click(click)
-        .when(Boolean(premi), (el) => el.on_mouse_down("left", premi))
         .on_mouse_down("right", () => this.menuScheda(w, c, a))
         .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
@@ -1058,8 +1064,8 @@ export default class Spaces extends View {
     return { attive: tutte.length > 0, mia, qui: Boolean(mia?.current) };
   }
 
-  // A tab's mark under strips: its strip's color (brighter on the focused tab) and, on the
-  // wide sidebar, an arrow that goes to its column. A hidden tab has no mark.
+  // A tab's mark under strips: on the wide sidebar an arrow that goes to its column (the
+  // row's fill says its strip), on the rail a bar in its strip's color. A hidden tab has none.
   segnoStriscia(t, w, c, st, fuoco, collapsed) {
     if (!st.mia) return null;
     if (collapsed) return div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(st.mia.color);
@@ -1068,9 +1074,7 @@ export default class Spaces extends View {
       .tooltip("Vai alla colonna")
       .on_click((_e, cx) => { cx.stop_propagation(); this.mostra(w, c); })
       .child(svg("mods/workspace-chrome/chevron-right.svg").size(12).flex_none());
-    return h_flex().flex_none().gap(4).items_center()
-      .child(div().size(fuoco ? 8 : 6).rounded(4).flex_none().bg(st.mia.color).opacity(fuoco || st.qui ? 1 : 0.55))
-      .child(vai);
+    return vai;
   }
 
   // The strips' own list, above the spaces: a row for each with its color and how many tabs
@@ -1098,11 +1102,6 @@ export default class Spaces extends View {
           .cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
           .tooltip(s.current ? "Clic destro: chiudi la striscia" : "Clic: mostra. Clic destro: chiudi")
           .on_click(() => run("strip.select", { id: s.id }))
-          .on_mouse_up("left", (_e, cx) => {
-            const tab = this.trascinata;
-            this.trascinata = null;
-            if (tab && !s.tabs.includes(tab)) { cx.stop_propagation(); run("strip.move", { tab, id: s.id }); }
-          })
           .on_mouse_down("right", () => run("strip.close", { id: s.id }))
           .child(div().size(8).rounded(4).flex_none().bg(s.color))
           .child(div().flex_1().min_w(0).truncate().child(s.name))
@@ -1198,7 +1197,7 @@ export default class Spaces extends View {
           .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
       .children(this.righeStrisce(t, collapsed))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.trascinata = null; cx.notify(); })
+        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(elenco));
   }
 }
