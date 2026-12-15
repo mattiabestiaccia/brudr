@@ -4274,7 +4274,25 @@ impl AppWindow {
                 spec["mod"] = json!(name);
                 // One popup per mod: running mod.open again toggles it, like app.settings.
                 let id = format!("mod-{name}");
-                if self.overlays.iter().any(|o| o.id == id) {
+                // Personal brudr: with `props` the mod opens as the menu a click
+                // would open, where `x`/`y` say; again replaces it. So an agent
+                // can open a menu in the test window and take its picture.
+                if let Some(props) = a.get("props").filter(|p| p.is_object()) {
+                    spec["kind"] = json!("popup");
+                    spec["props"] = props.clone();
+                    for k in ["width", "height"] {
+                        if let Some(v) = a.get(k).and_then(Value::as_f64) {
+                            spec[k] = json!(v);
+                        }
+                    }
+                    if let (Some(x), Some(y)) = (a.get("x").and_then(Value::as_f64), a.get("y").and_then(Value::as_f64)) {
+                        spec["at"] = json!({ "x": x, "y": y });
+                    }
+                    if self.overlays.iter().any(|o| o.id == id) {
+                        self.remove_overlay(&id, window, cx);
+                    }
+                    self.open_overlay(id, spec, window, cx);
+                } else if self.overlays.iter().any(|o| o.id == id) {
                     self.close_overlay(&id, window, cx);
                 } else {
                     self.open_overlay(id, spec, window, cx);

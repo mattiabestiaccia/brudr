@@ -551,11 +551,16 @@ Reset a shipped layout and its clicks (the old file is kept aside).
 
 ## `mod.open`
 
-Toggle a mod as the overlay its mod.json describes; calling again closes it.
+Toggle a mod as the overlay its mod.json describes; calling again closes it. Personal brudr: with `props` (an object) it opens as a popup with those props, `width` by `height`, at `x`,`y` (the pointer if none); again replaces it.
 
 | Argument | Required |
 |---|---|
 | `name` | yes |
+| `props` | no |
+| `width` | no |
+| `height` | no |
+| `x` | no |
+| `y` | no |
 
 ## `overlay.close`
 

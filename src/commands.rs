@@ -94,7 +94,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("layout.resize", &[req("id"), opt("px"), opt("weight")], "Size a layout node."),
     cmd("layout.select", &[req("stack"), req("child")], "Show one child of a stack."),
     cmd("layout.reset", &[opt("name")], "Reset a shipped layout and its clicks (the old file is kept aside)."),
-    cmd("mod.open", &[req("name")], "Toggle a mod as the overlay its mod.json describes; calling again closes it."),
+    cmd("mod.open", &[req("name"), opt("props"), opt("width"), opt("height"), opt("x"), opt("y")], "Toggle a mod as the overlay its mod.json describes; calling again closes it. Personal brudr: with `props` (an object) it opens as a popup with those props, `width` by `height`, at `x`,`y` (the pointer if none); again replaces it."),
     cmd("overlay.close", &[opt("id")], "Close an overlay (default: the top dialog or popup)."),
     // The app.
     cmd("app.help", &[], "Toggle the keys dialog."),

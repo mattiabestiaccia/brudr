@@ -42,7 +42,7 @@ test("schedaDi reads only scheda-<known id>", () => {
 });
 
 test("a remote space gets a plain terminal: the profiles are this computer's", () => {
-  for (const s of [SCHEDE[0], SCHEDE[1], SCHEDE_LINUX[1]]) {
+  for (const s of [SCHEDE[0], SCHEDE[1], SCHEDE_LINUX[0]]) {
     const b = finto();
     apriScheda(s, { run: b.run, space: "sp1", remoto: true });
     assert.deepEqual(b.chiamate, [["tab.new", { space: "sp1" }]]);
@@ -51,9 +51,9 @@ test("a remote space gets a plain terminal: the profiles are this computer's", (
 
 test("schede: Omarchy offers its own launchers, the Mac its own", () => {
   // The launchers on Omarchy (agents-kit, ruoli-dei-profili): meta ccm gptm pim agm, office ccf pif agf.
-  assert.deepEqual(schedePer("linux").map((s) => s.id), ["terminale", "ccm", "gptm", "pim", "agm", "ccf", "pif", "agf"]);
+  assert.deepEqual(schedePer("linux").map((s) => s.id), ["terminale"]);
   assert.equal(schedePer("macos"), SCHEDE);
-  assert.equal(schedaDi("scheda-agm", "linux")?.argv?.[0], "agm");
+  assert.equal(schedaDi("scheda-agm", "linux"), null, "no profile in the + on Omarchy (M121-S72)");
   assert.equal(schedaDi("scheda-ccb", "linux"), null, "no ccb on Omarchy");
   assert.equal(schedaDi("scheda-ccb")?.argv?.[0], "ccb");
 });

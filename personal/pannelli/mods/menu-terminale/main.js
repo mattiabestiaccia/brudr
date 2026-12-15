@@ -44,8 +44,8 @@ export function voci(target, pane, term, inStriscia) {
     ],
     // Once right-clicks go to the program, Shift+right-click still opens this menu.
     riga: term ? (alProgramma
-      ? { id: "destro", testo: "Tasto destro: a questo menu", comandi: [["terminal.right_click", { terminal: term.address, to: "menu" }]] }
-      : { id: "destro", testo: "Tasto destro: al programma", comandi: [["terminal.right_click", { terminal: term.address, to: "program" }]] }) : null,
+      ? { id: "destro", testo: "Destro: a questo menu", comandi: [["terminal.right_click", { terminal: term.address, to: "menu" }]] }
+      : { id: "destro", testo: "Destro: al programma", comandi: [["terminal.right_click", { terminal: term.address, to: "program" }]] }) : null,
   };
 }
 

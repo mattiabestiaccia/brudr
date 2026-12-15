@@ -47,7 +47,7 @@ import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, 
 import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara,
   ICONA_PANNELLI, COLONNA, TENDINA, colonnaDi, TENDINE, soloFissa, disponi } from "./blocchi.js";
 import { tastoPalette, tastoDi, dove, breve, aspettoMacchina, comandoDi, disposizioneDi } from "./piede.js";
-import { schedePer, ELENCO, schedaDi, apriScheda } from "./schede.js";
+import { schedePer, ELENCO, COMANDO, schedaDi, apriScheda } from "./schede.js";
 import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, CHIAVE_VALIDA, argomentiRemoti, macchineRemote, chiaveDi } from "./nuove.js";
 
 const PANEL = "brudr.panel", PRIVATE = "brudr.private";
@@ -787,9 +787,16 @@ export default class Pannelli extends View {
       .when(nuoveRevisioni(p), el => el.child(pallinoRevisioni()))
       .when(Boolean(p.privato), el => el.child(pallinoPrivato(p)));
     const msg = (attuale && this.errori[attuale.tipo]) || Object.values(this.errori)[0];
+    const scelte = schedePer(window()?.platform);
+    // init() runs before the window says its platform, and the list it published
+    // was the Mac's: the menus that read it (nuova-scheda, spazi) get this one.
+    const elenco = scelte.map(({ id, nome, programma }) => ({ id, nome, programma }));
+    if (window()?.platform && JSON.stringify(shared(ELENCO)) !== JSON.stringify(elenco)) setShared(ELENCO, elenco);
     const nuova = () => spaces().find((x) => x.active)?.machine
       // A remote space keeps Herdr's menu: the rain and the profiles are this Mac's.
       ? openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })
+      // One choice is no menu: the "+" opens it.
+      : scelte.length === 1 ? run(`pannelli.${COMANDO}${scelte[0].id}`)
       : openOverlay({ mod: "nuova-scheda", kind: "popup", width: 250, height: 340 });
     const finestra = (el) => el.when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
       .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
