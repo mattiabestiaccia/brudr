@@ -25,7 +25,24 @@ struct Strip {
     viewport: f32,
     /// The widened column and its share of the tab area.
     wide: Option<(String, f32)>,
+    /// How far the strip can scroll, as the last frame measured it.
+    max: f32,
+    /// The hand's speed (pixels a second) and when it was last measured.
+    velocity: f32,
+    moved: Option<Instant>,
+    /// The coast after a swipe: counts up, so an older coast stops itself.
+    coast: u64,
+    coasting: bool,
 }
+
+/// A swipe keeps the strip moving after the fingers leave: the speed decays
+/// with this time constant, and a coast starts and stops at these speeds.
+const COAST_TAU: f32 = 0.325;
+const COAST_START: f32 = 60.0;
+const COAST_STOP: f32 = 15.0;
+const COAST_MAX: f32 = 8000.0;
+/// A swipe that stopped this long before the fingers left does not coast.
+const COAST_STALE: Duration = Duration::from_millis(100);
 
 impl State {
     /// The strip's offset, after bringing the focused column into view when the
@@ -37,19 +54,60 @@ impl State {
         if changed && let Some((i, _)) = focus {
             let (start, end) = span(widths, gap, i);
             strip.offset = reveal(strip.offset, start, end, viewport);
+            strip.coasting = false;
         }
         strip.focus = focus_id.map(str::to_owned);
         strip.columns = widths.len();
         strip.viewport = viewport;
-        strip.offset = strip.offset.clamp(0.0, (total(widths, gap) - viewport).max(0.0));
+        strip.max = (total(widths, gap) - viewport).max(0.0);
+        strip.offset = strip.offset.clamp(0.0, strip.max);
         strip.offset
     }
 
-    /// Scrolls a tab's strip by hand; the next frame clamps it.
-    fn nudge(&mut self, tab: &str, by: f32) {
-        if let Some(strip) = self.tabs.get_mut(tab) {
-            strip.offset += by;
+    /// Scrolls a tab's strip by hand; the next frame clamps it. The hand's speed
+    /// is kept for the coast, and a coast under way stops.
+    fn nudge(&mut self, tab: &str, by: f32, now: Instant) {
+        let Some(strip) = self.tabs.get_mut(tab) else { return };
+        strip.offset += by;
+        strip.coasting = false;
+        let dt = strip.moved.map(|t| now.duration_since(t).as_secs_f32()).filter(|dt| *dt < COAST_STALE.as_secs_f32());
+        strip.velocity = match dt {
+            // Smoothed, so one odd event doesn't set the speed alone.
+            Some(dt) => (0.6 * by / dt.max(0.001) + 0.4 * strip.velocity).clamp(-COAST_MAX, COAST_MAX),
+            None => 0.0,
+        };
+        strip.moved = Some(now);
+    }
+
+    /// The fingers left: the coast to run (`coast` takes it), or None when the
+    /// strip was still or slow.
+    fn release(&mut self, tab: &str, now: Instant) -> Option<u64> {
+        let strip = self.tabs.get_mut(tab)?;
+        let fresh = strip.moved.is_some_and(|t| now.duration_since(t) < COAST_STALE);
+        if !fresh || strip.velocity.abs() < COAST_START {
+            strip.velocity = 0.0;
+            return None;
         }
+        strip.coast += 1;
+        strip.coasting = true;
+        strip.moved = Some(now);
+        Some(strip.coast)
+    }
+
+    /// One step of coast `id`: false when it is over (slow, at an end of the
+    /// strip, or a hand or the focus took the strip since).
+    fn coast(&mut self, tab: &str, id: u64, now: Instant) -> bool {
+        let Some(strip) = self.tabs.get_mut(tab) else { return false };
+        if !strip.coasting || strip.coast != id {
+            return false;
+        }
+        let dt = strip.moved.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(0.0).min(0.1);
+        strip.moved = Some(now);
+        let to = strip.offset + strip.velocity * dt;
+        strip.offset = to.clamp(0.0, strip.max);
+        strip.velocity *= (-dt / COAST_TAU).exp();
+        strip.coasting = strip.offset == to && strip.velocity.abs() >= COAST_STOP;
+        strip.coasting
     }
 
     fn wide(&self, tab: &str) -> Option<(&str, f32)> {
@@ -225,11 +283,31 @@ impl AppWindow {
                 // A sideways swipe or tilt scrolls the strip; up and down stay with the terminal.
                 // Terminals let it through (terminal.rs, STRIP_SCROLLS).
                 .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+                    let now = Instant::now();
+                    if event.touch_phase == TouchPhase::Ended {
+                        // The fingers left: the strip coasts on at the swipe's speed.
+                        let Some(coast) = this.columns.borrow_mut().release(&id, now) else { return };
+                        let tab = id.clone();
+                        cx.spawn(async move |this, cx| {
+                            loop {
+                                cx.background_executor().timer(Duration::from_millis(8)).await;
+                                let moving = this.update(cx, |this, cx| {
+                                    cx.notify();
+                                    this.columns.borrow_mut().coast(&tab, coast, Instant::now())
+                                });
+                                if !moving.unwrap_or(false) {
+                                    return;
+                                }
+                            }
+                        })
+                        .detach();
+                        return;
+                    }
                     if !crate::terminal::sideways(event.delta) {
                         return;
                     }
                     let dx = f32::from(event.delta.pixel_delta(window.line_height()).x);
-                    this.columns.borrow_mut().nudge(&id, -dx);
+                    this.columns.borrow_mut().nudge(&id, -dx, now);
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -243,6 +321,7 @@ impl AppWindow {
 mod tests {
     use super::{State, columns, lead, reveal, span, total, width};
     use crate::layout::{Axis, Content, Node, TabColumns};
+    use std::time::{Duration, Instant};
 
     fn pane(id: &str) -> Node {
         Node::block(id, Content::Terminal { terminal: format!("t-{id}") })
@@ -290,12 +369,82 @@ mod tests {
         let widths = [500.0, 500.0, 500.0, 500.0];
         let mut state = State::default();
         assert_eq!(state.follow("tab", Some((3, "d")), &widths, 0.0, 1000.0), 1000.0);
-        state.nudge("tab", -700.0);
+        state.nudge("tab", -700.0, Instant::now());
         assert_eq!(state.follow("tab", Some((3, "d")), &widths, 0.0, 1000.0), 300.0);
         // Focus moves: the strip follows again, and never leaves the columns.
         assert_eq!(state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0), 0.0);
-        state.nudge("tab", 5000.0);
+        state.nudge("tab", 5000.0, Instant::now());
         assert_eq!(state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0), 1000.0);
+    }
+
+    /// A strip of four half columns at the start, and a swipe of `steps` events
+    /// 10 ms apart, each `by` pixels. The time after the last event.
+    fn swiped(state: &mut State, by: f32, steps: u32) -> Instant {
+        let widths = [500.0, 500.0, 500.0, 500.0];
+        state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0);
+        let start = Instant::now();
+        for i in 0..steps {
+            state.nudge("tab", by, start + Duration::from_millis(10 * u64::from(i)));
+        }
+        start + Duration::from_millis(10 * u64::from(steps - 1))
+    }
+
+    fn offset(state: &State) -> f32 {
+        state.tabs["tab"].offset
+    }
+
+    #[test]
+    fn a_swipe_coasts_on_and_slows_to_a_stop() {
+        let mut state = State::default();
+        let end = swiped(&mut state, 10.0, 6);
+        let left_at = offset(&state);
+        let coast = state.release("tab", end + Duration::from_millis(5)).expect("a fast swipe coasts");
+        let mut now = end + Duration::from_millis(5);
+        let (mut steps, mut last_step) = (0, f32::MAX);
+        loop {
+            now += Duration::from_millis(8);
+            let before = offset(&state);
+            let moving = state.coast("tab", coast, now);
+            let step = offset(&state) - before;
+            assert!(step >= 0.0 && step <= last_step, "the coast only slows: {step} after {last_step}");
+            last_step = step;
+            steps += 1;
+            if !moving {
+                break;
+            }
+            assert!(steps < 1000, "the coast ends");
+        }
+        assert!(offset(&state) > left_at + 50.0 && offset(&state) < 1000.0, "it went on, and not to the end: {}", offset(&state));
+        assert!(!state.coast("tab", coast, now + Duration::from_millis(8)), "over is over");
+    }
+
+    #[test]
+    fn a_slow_or_stopped_swipe_does_not_coast() {
+        let mut state = State::default();
+        let end = swiped(&mut state, 0.2, 6);
+        assert_eq!(state.release("tab", end + Duration::from_millis(5)), None, "too slow");
+        let mut state = State::default();
+        let end = swiped(&mut state, 10.0, 6);
+        assert_eq!(state.release("tab", end + Duration::from_millis(400)), None, "the hand had stopped");
+    }
+
+    #[test]
+    fn a_coast_stops_at_the_end_of_the_strip_and_when_a_hand_takes_it() {
+        let mut state = State::default();
+        let end = swiped(&mut state, 60.0, 6);
+        let coast = state.release("tab", end).unwrap();
+        let mut now = end;
+        while state.coast("tab", coast, { now += Duration::from_millis(8); now }) {}
+        assert_eq!(offset(&state), 1000.0, "a hard swipe ends at the last column");
+
+        let mut state = State::default();
+        let end = swiped(&mut state, 10.0, 6);
+        let coast = state.release("tab", end).unwrap();
+        assert!(state.coast("tab", coast, end + Duration::from_millis(8)));
+        state.nudge("tab", -5.0, end + Duration::from_millis(16));
+        assert!(!state.coast("tab", coast, end + Duration::from_millis(24)), "the hand stops the coast");
+        let again = state.release("tab", end + Duration::from_millis(30));
+        assert!(again.is_none_or(|id| id != coast), "a later coast is another one");
     }
 
     #[test]

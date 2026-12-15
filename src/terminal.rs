@@ -1254,10 +1254,14 @@ impl TerminalView {
     fn scroll(&mut self, ev: &ScrollEvent, _w: &mut Window, cx: &mut Context<Self>) {
         // Personal brudr: under a scrolling layout a sideways swipe is the strip's
         // (window/columns.rs), so it is left to bubble up to it.
-        if STRIP_SCROLLS.load(Ordering::Relaxed) && sideways(ev.delta) {
+        let strip = STRIP_SCROLLS.load(Ordering::Relaxed);
+        if strip && sideways(ev.delta) {
             return;
         }
-        cx.stop_propagation();
+        // The end of a gesture reaches the strip too: it starts coasting there.
+        if !(strip && ev.touch_phase == TouchPhase::Ended) {
+            cx.stop_propagation();
+        }
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
         let n = steps.y.unsigned_abs() as usize;
