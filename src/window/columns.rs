@@ -17,8 +17,6 @@ use crate::layout::TabColumns;
 /// by its number; after the last they start again).
 pub(super) const COLORS: [u32; 10] = [0x4fc3f7, 0xffb74d, 0x81c784, 0xf06292, 0xba68c8, 0xfff176, 0x4db6ac, 0xe57373, 0x9fa8da, 0xa1887f];
 
-/// The row under the strip that holds its map: a dot for each column.
-const MAP: f32 = 14.0;
 
 /// The strips: each holds tabs in order, one is on screen. A tab is in one
 /// strip or in none (hidden: its terminals run, nothing draws them). Kept in
@@ -64,11 +62,22 @@ struct Strip {
     /// The coast after a swipe: counts up, so an older coast stops itself.
     coast: u64,
     coasting: bool,
+    /// Where the strip is drawn while it glides to `offset` after the focus (or
+    /// a shift) moved it; None: at `offset`. A hand on the strip ends the glide.
+    shown: Option<f32>,
+    eased: Option<Instant>,
+    /// A loop is redrawing the glide.
+    gliding: bool,
 }
 
 /// A swipe keeps the strip moving after the fingers leave: the speed decays
 /// with this time constant, and a coast starts and stops at these speeds.
 const COAST_TAU: f32 = 0.325;
+/// The glide to the focused column: how fast the drawn strip closes on its offset.
+const GLIDE_TAU: f32 = 0.085;
+/// The map's pill: as tall as the panes' linguetta and on its line.
+const MAP_PILL: f32 = 22.0;
+const MAP_LIFT: f32 = 5.0;
 const COAST_START: f32 = 60.0;
 const COAST_STOP: f32 = 15.0;
 const COAST_MAX: f32 = 8000.0;
@@ -292,6 +301,7 @@ impl State {
     fn aimed(&mut self, strip: &str, order: &[String], widths: &[f32], gap: f32) {
         let Some(s) = self.strips.get_mut(strip) else { return };
         let Some(i) = s.aim.take().and_then(|a| order.iter().position(|id| *id == a)) else { return };
+        s.shown.get_or_insert(s.offset);
         s.offset = span(widths, gap, i).0;
         s.coasting = false;
     }
@@ -324,6 +334,7 @@ impl State {
     /// The column the map marks as the middle one: the one that holds the
     /// middle of the area, unless the middle falls near its edge or in a gap
     /// (two columns side by side: none is the middle one).
+    #[cfg(test)]
     fn middle(widths: &[f32], gap: f32, at: f32) -> Option<usize> {
         (0..widths.len()).find(|i| {
             let (start, end) = span(widths, gap, *i);
@@ -340,6 +351,11 @@ impl State {
         let changed = strip.focus.as_deref() != focus_id || strip.columns != widths.len() || strip.viewport != viewport;
         if changed && let Some((i, _)) = focus {
             let (start, end) = span(widths, gap, i);
+            // The focus moved on a strip already drawn: it glides there. A new
+            // area or a new column count is put right at once.
+            if strip.focus.is_some() && strip.focus.as_deref() != focus_id && strip.columns == widths.len() && strip.viewport == viewport {
+                strip.shown.get_or_insert(strip.offset);
+            }
             strip.offset = reveal(strip.offset, start, end, viewport);
             strip.coasting = false;
         }
@@ -356,6 +372,7 @@ impl State {
     fn nudge(&mut self, tab: &str, by: f32, now: Instant) {
         let Some(strip) = self.strips.get_mut(tab) else { return };
         strip.offset += by;
+        strip.shown = None;
         strip.coasting = false;
         let dt = strip.moved.map(|t| now.duration_since(t).as_secs_f32()).filter(|dt| *dt < COAST_STALE.as_secs_f32());
         strip.velocity = match dt {
@@ -397,6 +414,35 @@ impl State {
         strip.coasting
     }
 
+    /// Where to draw the strip now, one step further along its glide, and
+    /// whether the glide goes on.
+    fn ease(&mut self, tab: &str, now: Instant) -> (f32, bool) {
+        let Some(strip) = self.strips.get_mut(tab) else { return (0.0, false) };
+        let Some(shown) = strip.shown else { return (strip.offset, false) };
+        let dt = strip.eased.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(0.016).min(0.05);
+        let next = shown + (strip.offset - shown) * (1.0 - (-dt / GLIDE_TAU).exp());
+        strip.eased = Some(now);
+        if (strip.offset - next).abs() < 0.5 {
+            strip.shown = None;
+            strip.eased = None;
+            return (strip.offset, false);
+        }
+        strip.shown = Some(next);
+        (next, true)
+    }
+
+    /// Marks the glide's loop as running; false when one already is.
+    fn glide(&mut self, tab: &str) -> bool {
+        self.strips.get_mut(tab).is_some_and(|s| !std::mem::replace(&mut s.gliding, true))
+    }
+
+    /// The loop's turn: true while the glide goes on (the frame steps it).
+    fn gliding(&mut self, tab: &str) -> bool {
+        let Some(strip) = self.strips.get_mut(tab) else { return false };
+        strip.gliding = strip.shown.is_some();
+        strip.gliding
+    }
+
     fn wide(&self, tab: &str) -> Option<(&str, f32)> {
         self.strips.get(tab).and_then(|s| s.wide.as_ref()).map(|(id, share)| (id.as_str(), *share))
     }
@@ -414,6 +460,14 @@ impl State {
 }
 
 /// The offset that shows `start..end`, moving as little as possible.
+/// How much the map's wave lifts a dot whose column's middle is `away` from
+/// the area's: 1 in the middle, 0 from three quarters of the area on, smooth
+/// between (so two half columns side by side are equals).
+fn wave(away: f32, viewport: f32) -> f32 {
+    let t = (1.0 - away.abs() / (0.75 * viewport.max(1.0))).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 fn reveal(offset: f32, start: f32, end: f32, viewport: f32) -> f32 {
     if start < offset || end - start > viewport {
         start
@@ -645,30 +699,47 @@ impl AppWindow {
             let widths = widths(&order, spec, state.wide(&key), viewport, gap);
             let focus = active.and_then(|a| order.iter().position(|id| id == a)).map(|i| (i, order[i].as_str()));
             state.aimed(&key, &order, &widths, gap);
-            let offset = state.follow(&key, focus, &widths, gap, viewport);
+            state.follow(&key, focus, &widths, gap, viewport);
+            let (offset, moving) = state.ease(&key, Instant::now());
+            // A glide under way redraws itself until the strip is where it goes.
+            if moving && state.glide(&key) {
+                let key = key.clone();
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(8)).await;
+                        let moving = this.update(cx, |this, cx| {
+                            cx.notify();
+                            this.columns.borrow_mut().gliding(&key)
+                        });
+                        if !moving.unwrap_or(false) {
+                            return;
+                        }
+                    }
+                })
+                .detach();
+            }
             (key, state.color(), order, widths, offset)
         };
-        // The map: a dot for each column, lit for the ones on screen, brightest
-        // for the one in the middle. A click goes to the column.
+        // The map: a dot for each column in a pill on the line of the panes'
+        // linguette. A wave runs along it with the scroll: a dot swells and
+        // lights as its column nears the middle of the area. A click goes to
+        // the column.
         let middle = offset + viewport / 2.0 - lead(&widths, gap, viewport);
-        let near_middle = State::middle(&widths, gap, middle);
         let ink: Hsla = gpui::rgb(color).into();
-        let mut map = div().absolute().left_0().right_0().bottom_0().h(px(MAP * zoom)).flex().flex_row().items_center().justify_center().gap(px(11.0 * zoom));
+        let mut dots = div().flex().flex_row().items_center().h(px(MAP_PILL * zoom)).px(px(8.0 * zoom)).gap(px(5.0 * zoom))
+            .rounded(px(7.0 * zoom)).bg(c("chrome")).border_1().border_color(c("border"));
         for (i, id) in order.iter().enumerate() {
             let (start, end) = span(&widths, gap, i);
-            let on_screen = end > offset + 1.0 && start < offset + viewport - 1.0;
-            let (size, fill) = match (Some(i) == near_middle, on_screen) {
-                (true, _) => (10.0, ink),
-                // With no middle one (two columns side by side) the ones on screen are equals.
-                (false, true) => (6.0, ink.opacity(if near_middle.is_some() { 0.5 } else { 0.9 })),
-                (false, false) => (6.0, c("muted").opacity(0.3)),
-            };
+            let near = wave((start + end) / 2.0 - middle, viewport);
             let tab = id.clone();
-            map = map.child(div().id(("strip-dot", i)).flex_none().size(px(size * zoom)).rounded_full().bg(fill).cursor_pointer()
+            // Each dot has a place of its own size: the wave doesn't push the others.
+            dots = dots.child(div().id(("strip-dot", i)).flex_none().size(px(10.0 * zoom)).flex().items_center().justify_center().cursor_pointer()
                 .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                     this.run("tab.select", json!({ "id": tab }), window, cx);
-                })));
+                }))
+                .child(div().flex_none().size(px((4.0 + 6.0 * near) * zoom)).rounded_full().bg(ink.opacity(0.22 + 0.78 * near))));
         }
+        let map = div().absolute().left_0().right_0().bottom(px(MAP_LIFT * zoom)).h(px(MAP_PILL * zoom)).flex().flex_row().justify_center().child(dots);
         let left = lead(&widths, gap, viewport) - offset;
         let mut strip = div()
             .absolute()
@@ -741,7 +812,7 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, lead, reveal, span, total, width, widths};
+    use super::{State, lead, reveal, span, total, width, widths, wave};
     use crate::layout::TabColumns;
     use std::time::{Duration, Instant};
 
@@ -886,6 +957,48 @@ mod tests {
         assert_eq!(state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0), 0.0);
         state.nudge("tab", 5000.0, Instant::now());
         assert_eq!(state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0), 1000.0);
+    }
+
+    #[test]
+    fn the_strip_glides_to_a_new_focus_and_a_hand_ends_the_glide() {
+        let widths = [500.0, 500.0, 500.0, 500.0];
+        let mut state = State::default();
+        let start = Instant::now();
+        // The first frame has nothing to glide from.
+        state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0);
+        assert_eq!(state.ease("tab", start), (0.0, false));
+        // The focus goes to the last column: the offset is there, the drawing follows.
+        assert_eq!(state.follow("tab", Some((3, "d")), &widths, 0.0, 1000.0), 1000.0);
+        let mut at = 0.0;
+        let mut frames = 0;
+        loop {
+            frames += 1;
+            let (next, moving) = state.ease("tab", start + Duration::from_millis(8 * frames));
+            assert!(next > at && next <= 1000.0, "always forward, never past: {next}");
+            at = next;
+            if !moving {
+                break;
+            }
+            assert!(frames < 200, "the glide ends");
+        }
+        assert_eq!(at, 1000.0);
+        assert!(frames > 10, "over many frames: {frames}");
+        // A hand on the strip during a glide: the strip is the hand's at once.
+        state.follow("tab", Some((0, "a")), &widths, 0.0, 1000.0);
+        assert!(state.ease("tab", start).1);
+        state.nudge("tab", 100.0, Instant::now());
+        assert!(!state.ease("tab", start).1);
+    }
+
+    #[test]
+    fn the_map_wave_is_smooth_and_even_for_two_columns_side_by_side() {
+        assert_eq!(wave(0.0, 1000.0), 1.0);
+        assert_eq!(wave(750.0, 1000.0), 0.0);
+        assert_eq!(wave(-2000.0, 1000.0), 0.0);
+        assert_eq!(wave(250.0, 1000.0), wave(-250.0, 1000.0));
+        assert!(wave(250.0, 1000.0) > 0.7);
+        let steps: Vec<f32> = (0..=75).map(|i| wave(10.0 * i as f32, 1000.0)).collect();
+        assert!(steps.windows(2).all(|w| w[0] >= w[1] && w[0] - w[1] < 0.03), "no jump along the way");
     }
 
     /// A strip of four half columns at the start, and a swipe of `steps` events
