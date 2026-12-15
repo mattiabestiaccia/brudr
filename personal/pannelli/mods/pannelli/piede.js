@@ -48,9 +48,21 @@ export function aspettoMacchina(macchine, macchina) {
 
 // The mod commands of the panels' menu and keys ("pannelli.<comando>"): show a panel, switch the
 // column's variant, switch its side. null: not one of these.
+// The column's three arrangements, in the order the one key goes through them (Mattia, 15 December
+// 2026): fixed on the right, fixed at the bottom, a dropdown. The dropdown is one, on the right.
+export const DISPOSIZIONI = [
+  { variante: "fissa", posizione: "destra", nome: "Colonna a destra" },
+  { variante: "fissa", posizione: "basso", nome: "Colonna in basso" },
+  { variante: "tendina", posizione: "destra", nome: "Tendina" },
+];
+export function disposizioneDi(colonna) {
+  const i = colonna?.variante === "tendina" ? 2 : colonna?.posizione === "basso" ? 1 : 0;
+  return { ora: DISPOSIZIONI[i], poi: DISPOSIZIONI[(i + 1) % 3] };
+}
+
 export function comandoDi(comando) {
   if (typeof comando !== "string") return null;
-  if (comando === "variante" || comando === "posizione") return { tipo: comando };
+  if (comando === "variante" || comando === "posizione" || comando === "disposizione") return { tipo: comando };
   const m = /^pannello-(.+)$/.exec(comando);
   return m ? { tipo: "pannello", child: m[1] } : null;
 }

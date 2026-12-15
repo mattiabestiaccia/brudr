@@ -82,8 +82,7 @@
     "ctrl-alt-x": "pane.close",
     "ctrl-alt-shift-x": "tab.close",
     "ctrl-alt-shift-t": "tab.rename",
-    "ctrl-alt-shift-p": "pannelli.variante",
-    "ctrl-alt-shift-o": "pannelli.posizione",
+    "ctrl-alt-shift-p": "pannelli.disposizione",
     "ctrl-alt-=": {
       "command": "pane.resize",
       "args": {

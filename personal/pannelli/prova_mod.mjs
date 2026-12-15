@@ -834,7 +834,7 @@ async function piede() {
   menu.init(null, cx(b));
   const m = menu.render(cx(b));
   out.menu = vedi(m);
-  for (const id of ["menu-neovim", "menu-impostazioni", "menu-comandi", "menu-ricerca", "menu-variante", "menu-posizione"]) trovaElemento(m, id).click(null, cx(b));
+  for (const id of ["menu-neovim", "menu-impostazioni", "menu-comandi", "menu-ricerca", "menu-aiuto", "menu-disposizione"]) trovaElemento(m, id).click(null, cx(b));
   out.menuComandi = b.comandi.splice(0);
   out.menuChiusi = b.chiusi.splice(0);
   b.props = { piede: true };

@@ -485,6 +485,7 @@ class Layout(unittest.TestCase):
         [t] = [n for n in blocchi(senza) if (n.get("content") or {}).get("tab")]
         t["content"]["pane"].pop("header")
         self.assertEqual(con.pop("title"), "brudr scorrimento")
+        self.assertEqual(con.pop("terminal_menu"), "menu-terminale", "the right-click menu inside a terminal is the personal one")
         senza.pop("title")
         self.assertEqual(con, senza, "nothing else changes")
 
@@ -905,16 +906,14 @@ class ModPannelli(unittest.TestCase):
             self.assertFalse(any(i.startswith("pannello-") or i.startswith("tab-") for i in x["ids"]), f"{k}: no row of panel icons, no tabs")
         self.assertEqual((largo["lato"], binario["lato"]), (28, 20), "smaller on the rail")
         self.assertEqual(binario["suggerimenti"]["pannelli-errore"], "brudr-quota: prova")
-        self.assertEqual(s["apre"], {"mod": "pannelli", "kind": "popup", "width": 260, "height": 440, "props": {"menu": True}})
+        self.assertEqual(s["apre"], {"mod": "pannelli", "kind": "popup", "width": 236, "height": 318, "props": {"menu": True}})
         menu = s["menu"]
         self.assertEqual(menu["ids"], ["menu-pannelli", *["menu-" + c for c in BOTTONI], "menu-impostazioni", "menu-comandi", "menu-ricerca",
-                                       "menu-variante", "menu-posizione"])
-        self.assertEqual(menu["testi"], ["Pannelli", "Superfile", "Neovim", "Hunk", "Revisioni", "Quota", "Tasti", "Private", "Browser",
-                                         "Impostazioni", "Comandi", "Ctrl+Shift+P", "Ricerca",
-                                         "Colonna fissa: passa a tendina", "Ctrl+Alt+Shift+P", "A destra: sposta in basso"])
+                                       "menu-aiuto", "menu-disposizione"])
+        self.assertEqual(menu["testi"], ["Pannelli", "Colonna a destra"], "bare icons: only the title and the arrangement now")
         self.assertEqual(menu["restringibili"], [])
         self.assertEqual(s["menuComandi"], [["pannelli.pannello-neovim", {}], ["app.settings", {}], ["app.palette", {}],
-                                            ["mod.open", {"name": "picker"}], ["pannelli.variante", {}], ["pannelli.posizione", {}]],
+                                            ["mod.open", {"name": "picker"}], ["app.help", {}], ["pannelli.disposizione", {}]],
                          "the menu sends mod commands to the keeper")
         self.assertEqual(s["menuChiusi"], ["ov-menu"] * 6, "every choice closes the menu")
         for k in ("neovim", "basso", "browserFisso", "fissa", "custode"):
@@ -1145,7 +1144,6 @@ class ModPannelli(unittest.TestCase):
         r = subprocess.run(["bash", INSTALLA, "--home", app, "--bin-dir", bin_], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         dopo = json.load(open(keys, encoding="utf-8"))
-        self.assertEqual(dopo["global"]["ctrl-alt-shift-o"], "pannelli.posizione")
         self.assertEqual(dopo["global"]["ctrl-alt-c"], "pannelli.scheda-terminale")
         self.assertEqual(dopo["global"]["ctrl-alt-shift-p"], "app.palette", "a combination already bound keeps its action")
         self.assertEqual(dopo["global"]["ctrl-shift-t"], "tab.new", "a combination already bound keeps its action")

@@ -222,6 +222,8 @@ def scorrimento(v2):
     schede[0]["content"]["columns"] = dict(COLONNE)
     schede[0]["content"]["pane"]["header"] = copy.deepcopy(LINGUETTA)
     d["title"] = TITOLO_SCORRIMENTO
+    # The right-click menu inside a terminal, in the sidebar menus' style (the menu-terminale mod).
+    d["terminal_menu"] = "menu-terminale"
     return d
 
 

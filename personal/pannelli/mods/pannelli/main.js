@@ -46,7 +46,7 @@ import { h_flex, v_flex, ScrollHandle, HoverCard } from "gpui-base";
 import { spaces, panes, focused, terminals, layout, theme, run, hc, exec, home, appHome, readTextFile, writeTextFile, watchFolder, shared, notify, openOverlay, closeOverlay, window, settings, nextCommand, setShared, props, machines, keys, updates } from "herdr";
 import { PANNELLI, VISTE, ORDINE, STACK, ICONE, BARRA, BINARIO, LARGA, SOGLIA, stretta, SIDEBAR, binarioLaterale, nomeDi, pannelloDi, terminale, trova, ripara,
   ICONA_PANNELLI, COLONNA, TENDINA, colonnaDi, TENDINE, soloFissa, disponi } from "./blocchi.js";
-import { tastoPalette, tastoDi, dove, breve, aspettoMacchina, comandoDi } from "./piede.js";
+import { tastoPalette, tastoDi, dove, breve, aspettoMacchina, comandoDi, disposizioneDi } from "./piede.js";
 import { schedePer, ELENCO, schedaDi, apriScheda } from "./schede.js";
 import { candidata, testaDi, leggiViste, nuove, conVista, testoViste, CHIAVE_VALIDA, argomentiRemoti, macchineRemote, chiaveDi } from "./nuove.js";
 
@@ -577,6 +577,12 @@ export default class Pannelli extends View {
       if (p) this.premi(cx, p);
     } else if (c.tipo === "variante" && props()?.piede) this.cambiaVariante(cx);
     else if (c.tipo === "posizione" && props()?.piede) this.cambiaPosizione(cx);
+    else if (c.tipo === "disposizione" && props()?.piede) {
+      // One key through the three arrangements: each step is the side's or the variant's own change.
+      const { poi } = disposizioneDi(this.colonna());
+      if (this.colonna().posizione !== poi.posizione) this.cambiaPosizione(cx);
+      if (this.colonna().variante !== poi.variante) this.cambiaVariante(cx);
+    }
     cx.notify();
   }
 
@@ -900,7 +906,7 @@ export default class Pannelli extends View {
     const cella = (id) => div().id(id).relative().size(lato).flex_none().flex().items_center().justify_center().rounded(binario ? 5 : 7)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground));
     const pannelli = cella("piede-pannelli").text_color(t.muted).tooltip("Pannelli, impostazioni e comandi")
-      .on_click(() => openOverlay({ mod: "pannelli", kind: "popup", width: 260, height: 440, props: { menu: true } }))
+      .on_click(() => openOverlay({ mod: "pannelli", kind: "popup", width: 236, height: 318, props: { menu: true } }))
       .child(svg(ICONA_PANNELLI).size(14).flex_none())
       .when(d.daVedere.length > 0, (el) => el.child(div().absolute().top(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded(3).bg(t.ansi5)))
       .when(pronto, (el) => el.child(div().absolute().bottom(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded_full().bg(t.accent)));
@@ -939,35 +945,44 @@ export default class Pannelli extends View {
       closeOverlay(overlay);
       azione();
     };
-    // Every row says on hover its whole name and the key bound to it (`comando`: the action as
-    // keys.json names it), since the row can cut both (Mattia, 15 December 2026, M121).
-    const voce = (id, icona, testo, azione, { acceso = false, extra = null, comando = null } = {}) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(6)
-      .text_color(t.foreground).cursor_pointer().when(acceso, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+    // The menu in the sidebar's style (Mattia, 15 December 2026): bare icons two per row, the name
+    // and the key bound to it (`comando`: the action as keys.json names it) on hover.
+    const cella = (id, icona, testo, azione, { acceso = false, extra = null, comando = null } = {}) => div().id(id).relative().h(32).flex_1().flex().items_center().justify_center().rounded(6)
+      .bg(acceso ? t.selected : t.raised).cursor_pointer().hover((x) => x.bg(t.hover))
       .tooltip([testo, comando ? tastoDi(elenco, comando, piattaforma) : null].filter(Boolean).join("  ·  "))
       .on_click(scegli(azione))
-      .child(svg(icona).size(14).flex_none().text_color(acceso ? t.foreground : t.muted))
-      .child(div().flex_1().min_w(0).truncate().child(testo))
-      .when(Boolean(extra), (el) => el.child(extra));
-    const tasto = (testo) => (testo ? div().flex_none().text_size(11).text_color(t.dim).child(testo) : null);
-    const sezione = (testo) => div().px(8).pt(6).pb(2).text_size(11).text_color(t.dim).child(testo);
+      .child(svg(icona).size(15).flex_none().text_color(acceso ? t.foreground : t.muted))
+      .when(Boolean(extra), (el) => el.child(div().absolute().top(4).right(5).child(extra)));
+    const griglia = (celle) => {
+      const righe = [];
+      for (let i = 0; i < celle.length; i += 2) righe.push(h_flex().h(32).gap(4).children(celle.slice(i, i + 2)));
+      return v_flex().gap(4).px(3).children(righe);
+    };
+    const sezione = (testo) => div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).child(testo);
     const linea = () => div().h(1).mx(4).my(4).bg(t.border);
     const segni = (p) => h_flex().flex_none().gap(4).items_center()
       .when(p.child === "revisioni" && daVedere.length > 0, (el) => el.child(div().size(6).rounded(3).bg(t.ansi5)))
       .when(Boolean(p.privato), (el) => el.child(div().size(5).rounded(3).bg(t.dim)));
     const aperto = (p) => (tendina?.child === p.child && colonna.variante === "tendina") || (visibile && attuale === p);
-    return v_flex().id("menu-pannelli").w_full().p(5).bg(t.popover).text_size(12.8)
+    const { ora, poi } = disposizioneDi(colonna);
+    const tastoDisposizione = tastoDi(elenco, "pannelli.disposizione", piattaforma);
+    return v_flex().id("menu-pannelli").w_full().p(5).bg(t.popover).text_size(12.5)
       .child(sezione("Pannelli"))
-      .children(PANNELLI.map((p) => voce(`menu-${p.child}`, ICONE[p.child], p.nome, () => run(`pannelli.pannello-${p.child}`), { acceso: aperto(p), extra: segni(p), comando: `pannelli.pannello-${p.child}` })))
+      .child(griglia(PANNELLI.map((p) => cella(`menu-${p.child}`, ICONE[p.child], p.nome, () => run(`pannelli.pannello-${p.child}`), { acceso: aperto(p), extra: segni(p), comando: `pannelli.pannello-${p.child}` }))))
       .child(linea())
-      .child(voce("menu-impostazioni", "mods/workspace-chrome/settings.svg", "Impostazioni", () => run("app.settings"), { comando: "app.settings" }))
-      .child(voce("menu-comandi", "mods/terminals-bar/command.svg", "Comandi", () => run("app.palette"), { extra: tasto(tastoPalette(elenco, piattaforma)), comando: "app.palette" }))
-      .child(voce("menu-ricerca", "mods/workspace-chrome/search.svg", "Ricerca", () => run("mod.open", { name: "picker" }), { comando: "mod.open:picker" }))
+      .child(griglia([
+        cella("menu-impostazioni", "mods/workspace-chrome/settings.svg", "Impostazioni", () => run("app.settings"), { comando: "app.settings" }),
+        cella("menu-comandi", "mods/terminals-bar/command.svg", "Comandi", () => run("app.palette"), { comando: "app.palette" }),
+        cella("menu-ricerca", "mods/workspace-chrome/search.svg", "Ricerca", () => run("mod.open", { name: "picker" }), { comando: "mod.open:picker" }),
+        cella("menu-aiuto", "mods/workspace-chrome/file-text.svg", "Aiuto tasti", () => run("app.help"), { comando: "app.help" }),
+      ]))
       .child(linea())
-      .child(voce("menu-variante", "mods/workspace-chrome/layers.svg", colonna.variante === "fissa" ? "Colonna fissa: passa a tendina" : "Tendina: passa a colonna fissa",
-        () => run("pannelli.variante"), { extra: tasto(tastoDi(elenco, "pannelli.variante", piattaforma)), comando: "pannelli.variante" }))
-      .child(voce("menu-posizione", `mods/workspace-chrome/panel-${colonna.posizione === "basso" ? "right" : "left"}.svg`,
-        colonna.posizione === "destra" ? "A destra: sposta in basso" : "In basso: sposta a destra",
-        () => run("pannelli.posizione"), { extra: tasto(tastoDi(elenco, "pannelli.posizione", piattaforma)), comando: "pannelli.posizione" }));
+      // One key, three arrangements in turn: the row says the one now, the hover the next and the key.
+      .child(h_flex().id("menu-disposizione").h(28).px(8).gap(8).items_center().rounded(6).text_color(t.foreground).cursor_pointer().hover((x) => x.bg(t.hover))
+        .tooltip([`Passa a: ${poi.nome}`, tastoDisposizione].filter(Boolean).join("  ·  "))
+        .on_click(scegli(() => run("pannelli.disposizione")))
+        .child(svg(ora.variante === "tendina" ? "mods/workspace-chrome/layers.svg" : `mods/workspace-chrome/panel-${ora.posizione === "basso" ? "bottom" : "right"}.svg`).size(14).flex_none().text_color(t.muted))
+        .child(div().flex_1().min_w(0).truncate().child(ora.nome)));
   }
 
   // The dropdown's window closed by any way (its ×, a layout change): the dropdown is not open.
