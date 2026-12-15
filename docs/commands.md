@@ -82,6 +82,36 @@ Close a tab and end its terminals.
 | `id` | no |
 | `confirmed` | no |
 
+## `strip.new`
+
+Personal brudr: open a new, empty strip of the scrolling layout.
+
+No arguments.
+
+## `strip.select`
+
+Personal brudr: show a strip of the scrolling layout.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+
+## `strip.close`
+
+Personal brudr: close a strip (the shown one if no id); its tabs are hidden and their terminals keep running.
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+
+## `strip.hide`
+
+Personal brudr: take a tab (the active one if none) out of its strip; its terminals keep running, and focusing the tab shows it again.
+
+| Argument | Required |
+|---|---|
+| `tab` | no |
+
 ## `tab.rename`
 
 Rename a tab (asks the person when no name; an empty name: called by its number again).

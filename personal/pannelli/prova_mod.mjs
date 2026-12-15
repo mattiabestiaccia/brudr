@@ -267,6 +267,7 @@ export const exec = async (c, a, o) => b().exec(c, a, o);
 export const machines = () => clone(b().macchine);
 export const home = () => "/casa";
 export const appHome = () => "${APP}";
+export const strips = () => b().strisce ?? { current: "", strips: [] };
 export const readTextFile = async (p, o) => b().file.get(o?.on ? o.on + ":" + p : p) ?? null;
 export const writeTextFile = async (p, testo, atteso) => {
   if ((b().file.get(p) ?? null) !== atteso) throw new Error("stale snapshot");

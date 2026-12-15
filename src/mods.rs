@@ -747,6 +747,8 @@ pub struct Snapshot {
     pub focused: Value,
     /// Floating blocks by id: { edge, align, vertical }.
     pub floats: Value,
+    /// Personal brudr: the scrolling layout's strips (window/columns.rs).
+    pub strips: Value,
     /// { platform, titlebar, buttons, maximized, fullscreen, active, visible }.
     pub window: Value,
 }
@@ -754,7 +756,7 @@ pub struct Snapshot {
 impl Default for Snapshot {
     /// Lists start empty, never null, so mods can map over them right away.
     fn default() -> Self {
-        Snapshot { layout: Value::Null, layout_options: json!({}), unavailable_layout_options: json!({}), spaces: json!([]), machines: json!([]), agents: json!([]), panes: json!([]), program_backgrounds: HashMap::new(), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null }
+        Snapshot { layout: Value::Null, layout_options: json!({}), unavailable_layout_options: json!({}), spaces: json!([]), machines: json!([]), strips: json!({ "strips": [] }), agents: json!([]), panes: json!([]), program_backgrounds: HashMap::new(), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null }
     }
 }
 
@@ -896,6 +898,9 @@ pub fn terminal_address(word: &str, source: &str) -> Option<String> {
     })
 }
 
+pub fn publish_strips(v: Value) -> bool {
+    publish("strips", |s| (std::mem::replace(&mut s.strips, v.clone()), v))
+}
 pub fn publish_floats(v: Value) -> bool {
     publish("floats", |s| (std::mem::replace(&mut s.floats, v.clone()), v))
 }
@@ -1553,6 +1558,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
         .function("spaces", reader(reads.clone(), "spaces", |s| &s.spaces))
         .function("machines", reader(reads.clone(), "machines", |s| &s.machines))
+        .function("strips", reader(reads.clone(), "strips", |s| &s.strips))
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
         .function("setAgentOrder", |a| {

@@ -814,6 +814,12 @@ The main ones:
   `tab.select {index | id}`, `tab.next`, `tab.prev`,
   `tab.settle {id?}`, `tab.unsettle {id?}` (index, next and prev
   skip settled tabs).
+- Personal brudr, under a scrolling layout (a tab block with `columns`): every
+  tab is a column of a strip. A tab is in one strip, or in none (hidden: its
+  terminals keep running). `strip.new` opens an empty strip, `strip.select {id}`
+  shows one, `strip.close {id?}` closes one and hides its tabs,
+  `strip.hide {tab?}` takes a tab out of its strip. Focusing a tab
+  (`tab.select {id}`) shows its strip, or puts a hidden tab in the shown one.
 - New spaces and tabs are shown at once, unless the person moved to another
   space, tab, or pane while the launch started (use the returned ids rather than
   assuming focus). `focus: false` on `space.new` or

@@ -36,7 +36,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile } from "herdr";
+import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile, strips } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
 import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
 import { classifica, coloreTipo, codiceDi, macchinaDi, cartellaDi, leggiAmbiente, leggiMeta, MOTIVO, etichettaTipo, iconaFamiglia, nomeFamiglia, ultimeRighe } from "./tipi.js";
@@ -589,7 +589,7 @@ export default class Spaces extends View {
         .child(pic)
         .child(div().flex_1().min_w(0).truncate().child(o.nome))
         .when(Boolean(dot), (el) => el.child(dot))
-        .when(!dot && Boolean(o.marca), (el) => el.child(o.marca));
+        .when((!dot || o.sempre) && Boolean(o.marca), (el) => el.child(o.marca));
     return [riga, ...(piegato ? [] : subs.map((s) => this.subRiga(t, s, o.pl, collapsed)))];
   }
 
@@ -997,19 +997,26 @@ export default class Spaces extends View {
   // mark. On the rail the same rows as icons.
   scheda(w, c, t, ps, tree, collapsed) {
     const { miei, visibili } = this.riquadri(c, ps);
-    const vista = w.active && c.active;
+    // Under a scrolling layout (strips): every tab of the shown strip is lit, a click
+    // hides it from the strip or shows it again, and the mark is its strip's color.
+    const st = this.striscia(c);
+    const fuoco = w.active && c.active;
+    const vista = st.attive ? Boolean(st.qui) : fuoco;
     const pl = tree ? 48 : 34;
-    const marca = c.active
-      ? collapsed
-        ? div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim)
-        : div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)
-      : null;
+    const marca = st.attive
+      ? this.segnoStriscia(t, w, c, st, fuoco, collapsed)
+      : c.active
+        ? collapsed
+          ? div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(w.active ? t.ansi2 : t.dim)
+          : div().size(5).rounded(3).flex_none().bg(w.active ? t.ansi2 : t.dim)
+        : null;
+    const click = () => (st.qui ? run("strip.hide", { tab: c.id }) : this.mostra(w, c));
     const scelte = shared(CHIAVE_SCHEDE);
     if (miei.length <= 1 && visibili.length === 1) {
       const p = visibili[0];
       const a = aspettoScheda(c, ps, scelte, this.colori);
       return this.agente(t, { id: `scheda-${c.id}`, address: p.terminal, program: p.program, nome: c.zoomed ? `${a.nome} Z` : a.nome,
-        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click: () => this.mostra(w, c), pane: p.pane, tab: c.id, marca }, collapsed);
+        status: this.statoDi(p.terminal, p.status), pl, h: 26, vista, click, pane: p.pane, tab: c.id, marca, sempre: st.attive }, collapsed);
     }
     // The tab's own look: with more panes its agents have their rows, so the selector's icon.
     const a = miei.length > 1 ? { ...aspettoScheda(c, [], scelte, null), nome: aspettoScheda(c, ps, scelte, null).nome } : aspettoScheda(c, ps, scelte, this.colori);
@@ -1018,7 +1025,7 @@ export default class Spaces extends View {
         .when(vista, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
         .tooltip(a.nome)
-        .on_click(() => this.mostra(w, c))
+        .on_click(click)
         .on_mouse_down("right", () => this.menuScheda(w, c, a))
         .child(svg(a.icona).size(13).flex_none().text_color(a.colore ?? t.dim))
         .when(Boolean(marca), (el) => el.child(marca)))
@@ -1027,7 +1034,7 @@ export default class Spaces extends View {
         .when(vista, (el) => el.bg(t.raised))
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(a.nome)
-        .on_click(() => this.mostra(w, c))
+        .on_click(click)
         .on_mouse_down("right", () => this.menuScheda(w, c, a))
         .child(svg(a.icona).size(14).flex_none().text_color(a.colore ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${a.nome} Z` : a.nome))
@@ -1037,6 +1044,61 @@ export default class Spaces extends View {
     return [fila, ...visibili.flatMap((p) => this.agente(t, { id: `riquadro-${p.pane}`, address: p.terminal, program: p.program,
       nome: nomeScheda({ named: false }, p), status: this.statoDi(p.terminal, p.status), pl: pl + 14, h: 24, vista: vista && p.focused,
       click: () => run("pane.focus", { pane: p.pane }), pane: p.pane, tab: c.id }, collapsed))];
+  }
+
+  // The strips of a scrolling layout, as this tab sees them: `mia` its strip (none: hidden),
+  // `qui` when that is the strip on screen. `attive` false under any other layout.
+  striscia(c) {
+    const tutte = this.strisce?.strips ?? [];
+    const mia = tutte.find((s) => s.tabs.includes(c.id)) ?? null;
+    return { attive: tutte.length > 0, mia, qui: Boolean(mia?.current) };
+  }
+
+  // A tab's mark under strips: its strip's color (brighter on the focused tab) and, on the
+  // wide sidebar, an arrow that goes to its column. A hidden tab has no mark.
+  segnoStriscia(t, w, c, st, fuoco, collapsed) {
+    if (!st.mia) return null;
+    if (collapsed) return div().absolute().left(2).top(9).w(2).h(6).rounded(1).bg(st.mia.color);
+    const vai = div().id(`scheda-vai-${c.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
+      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Vai alla colonna")
+      .on_click((_e, cx) => { cx.stop_propagation(); this.mostra(w, c); })
+      .child(svg("mods/workspace-chrome/chevron-right.svg").size(12).flex_none());
+    return h_flex().flex_none().gap(4).items_center()
+      .child(div().size(fuoco ? 8 : 6).rounded(4).flex_none().bg(st.mia.color).opacity(fuoco || st.qui ? 1 : 0.55))
+      .child(vai);
+  }
+
+  // The strips' own list, above the spaces: a row for each with its color and how many tabs
+  // it holds. A click shows it, a right click closes it (its tabs are hidden), "+" opens a new one.
+  righeStrisce(t, collapsed) {
+    const tutte = this.strisce?.strips ?? [];
+    if (!tutte.length) return [];
+    if (collapsed) {
+      return [v_flex().id("strisce").flex_none().py(4).gap(4).items_center()
+        .children(tutte.map((s) => div().id(`striscia-${s.id}`).size(s.current ? 10 : 8).rounded(5).flex_none().bg(s.color)
+          .opacity(s.current ? 1 : 0.55).cursor_pointer().tooltip(`${s.name} (${s.tabs.length})`)
+          .on_click(() => run("strip.select", { id: s.id }))
+          .on_mouse_down("right", () => run("strip.close", { id: s.id }))))];
+    }
+    const nuova = div().id("striscia-nuova").size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Nuova striscia")
+      .on_click(() => run("strip.new")).child(svg("mods/workspace-chrome/plus.svg").size(14).flex_none());
+    return [
+      h_flex().id("strisce-testa").h(31).flex_none().pl(16).pr(32).gap(2).items_center().text_size(11.5).text_color(t.dim)
+        .child(div().flex_1().child("Strips")).child(nuova),
+      v_flex().id("strisce").flex_none().px(8).pb(6)
+        .children(tutte.map((s) => h_flex().id(`striscia-${s.id}`).h(26).flex_none().pl(10).pr(10).gap(8).items_center().rounded(7)
+          .text_size(12.5).text_color(s.current ? t.foreground : t.muted)
+          .when(s.current, (el) => el.bg(t.raised))
+          .cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
+          .tooltip(s.current ? "Clic destro: chiudi la striscia" : "Clic: mostra. Clic destro: chiudi")
+          .on_click(() => run("strip.select", { id: s.id }))
+          .on_mouse_down("right", () => run("strip.close", { id: s.id }))
+          .child(div().size(8).rounded(4).flex_none().bg(s.color))
+          .child(div().flex_1().min_w(0).truncate().child(s.name))
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(String(s.tabs.length))))),
+    ];
   }
 
   // Shows a tab: its space first when another one shows.
@@ -1103,6 +1165,7 @@ export default class Spaces extends View {
     this.pota(sp);
     // The pane snapshot once: every host read copies the whole list into JS.
     const ps = panes();
+    this.strisce = strips();
     this.sessioni(cx, sp, ps);
     const elenco = this.grouped(t, collapsed, ps);
     // agent.next and agent.prev follow the list as drawn; set only on a change.
@@ -1124,6 +1187,7 @@ export default class Spaces extends View {
         ? v_flex().id("spazi-testa").flex_none().py(4).gap(2).items_center().text_color(t.dim).child(stringi).child(nuovo)
         : h_flex().id("spazi-testa").h(31).pl(16).pr(6).gap(2).items_center().text_size(11.5).text_color(t.dim)
           .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
+      .children(this.righeStrisce(t, collapsed))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(elenco));

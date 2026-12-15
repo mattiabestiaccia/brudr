@@ -134,7 +134,7 @@ pacchetto("gpui-base", `
 export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");`);
 const NOMI = ["spaces", "machines", "panes", "agents", "terminals", "setAgentOrder", "run", "openOverlay", "closeOverlay", "props", "exec", "hc",
-  "home", "settings", "notify", "theme", "shared", "setShared", "watchFolder", "window", "layout", "readTextFile"];
+  "home", "settings", "notify", "theme", "shared", "setShared", "watchFolder", "window", "layout", "readTextFile", "strips"];
 pacchetto("herdr", NOMI.map((n) => `export const ${n} = (...a) => globalThis.FINTO.${n}(...a);`).join("\n"));
 globalThis.localStorage = { mem: new Map(), getItem(k) { return this.mem.get(k) ?? null; }, setItem(k, v) { this.mem.set(k, String(v)); }, removeItem(k) { this.mem.delete(k); } };
 
@@ -216,6 +216,7 @@ class Finto {
       ...this.collegate.map((m, i) => ({ id: `${m}/s${i}`, name: `su ${m}`, active: false, machine: m, tabs: [] }))];
   }
   machines() { return this.collegate.map((name) => ({ name, layout: "ready" })); }
+  strips() { return this.strisce ?? { current: "", strips: [] }; }
   panes() { return structuredClone(this.riquadri); }
   run(n, a = {}) { this.comandi.push([n, a]); return null; }
   openOverlay(o) { this.overlay.push(o); return "ov"; }
@@ -907,4 +908,24 @@ test("spazi: a machine that can't say its home gets no folder, so brudr chooses 
   const { v, cx } = await avvia(finto);
   assert.deepEqual(await nuovo(finto, v, cx, "machine-add-mac-mini"), { machine: "mac-mini" });
   assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new").length, 1, "one space, not one per try");
+});
+
+test("spazi: under strips a click hides a shown tab, shows a hidden one, and the list of strips is on top", async () => {
+  // Tab a is in the strip on screen, tab b is hidden; a second strip is empty.
+  const finto = conSchede({ strisce: { current: "k1", strips: [
+    { id: "k1", name: "Strip 1", color: "#4fc3f7", current: true, tabs: ["a"] },
+    { id: "k2", name: "Strip 2", color: "#ffb74d", current: false, tabs: [] },
+  ] } });
+  const { albero } = await avvia(finto);
+  const tutti = ids(albero);
+  assert.deepEqual(tutti.filter((i) => i.startsWith("striscia-")), ["striscia-nuova", "striscia-k1", "striscia-k2"]);
+  assert.ok(tutti.includes("scheda-vai-a") && !tutti.includes("scheda-vai-b"), "only a tab in a strip has the arrow to its column");
+  cerca(albero, "scheda-a").click();
+  assert.deepEqual(finto.comandi.at(-1), ["strip.hide", { tab: "a" }]);
+  cerca(albero, "scheda-b").click();
+  assert.deepEqual(finto.comandi.at(-1), ["tab.select", { id: "b" }]);
+  cerca(albero, "striscia-k2").click();
+  assert.deepEqual(finto.comandi.at(-1), ["strip.select", { id: "k2" }]);
+  cerca(albero, "striscia-nuova").click();
+  assert.deepEqual(finto.comandi.at(-1), ["strip.new", {}]);
 });

@@ -156,6 +156,8 @@ export interface SpaceInfo {
 /** Machines' layout documents on this connection. Null names this computer.
  * Loading ends after the first read, including failures; unavailable includes offline cores. */
 export function machines(): { name: string | null; layout: "loading" | "ready" | "unavailable" }[];
+/** Personal brudr: the scrolling layout's strips. A tab is in one strip, or in none (hidden). */
+export function strips(): { current: string; strips: { id: string; name: string; color: string; current: boolean; tabs: string[] }[] };
 
 /** Spaces in order. Mods re-render when they change. */
 export function spaces(): SpaceInfo[];

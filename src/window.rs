@@ -568,6 +568,8 @@ pub struct AppWindow {
     /// missing): a broken one is never written over.
     layout_file_ok: bool,
     written_view: String,
+    /// Personal brudr: what strips.json holds (window/columns.rs).
+    written_strips: String,
     person: settings::Person,
     notification_prefix: String,
     notification_actions: VecDeque<(String, Value)>,
@@ -696,7 +698,7 @@ impl AppWindow {
             bounds: Default::default(),
             web_panels: Default::default(),
             hidden_fit: Default::default(),
-            columns: Default::default(),
+            columns: RefCell::new(columns::State::load(std::fs::read_to_string(file("strips.json")).ok())),
             drag: None,
             written_layout: String::new(),
             file_chrome: default_layout("main"),
@@ -706,6 +708,7 @@ impl AppWindow {
             picked_theme: None,
             layout_file_ok: true,
             written_view: String::new(),
+            written_strips: String::new(),
             person: settings::Person::default(),
             notification_prefix: format!("herdr-app/{:x}/", SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos()),
             notification_actions: VecDeque::new(),
@@ -2303,6 +2306,7 @@ impl AppWindow {
         changed |= mods::publish_panes(Value::Array(panes));
         changed |= mods::publish_focused(focused.unwrap_or(Value::Null));
         changed |= mods::publish_floats(self.float_placements());
+        changed |= self.publish_strips();
         if changed {
             self.refresh_snapshot_mods(cx);
         }
@@ -3786,6 +3790,9 @@ impl AppWindow {
                 if !found {
                     return self.fail(format!("no tab {id:?}"));
                 }
+            }
+            "strip.new" | "strip.select" | "strip.close" | "strip.hide" => {
+                if let Err(e) = self.run_strip(name, a) { return self.fail(e); }
             }
             "tab.select" => {
                 // By position among the tabs the lists show (settled ones are put away).

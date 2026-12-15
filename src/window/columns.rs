@@ -13,17 +13,39 @@
 use super::*;
 use crate::layout::TabColumns;
 
-/// The one strip there is, until there are more (its key in `State`).
-pub(super) const STRIP: &str = "strip";
+/// The colors that tell strips apart, here and in the sidebar (a strip has one
+/// by its number; after the last they start again).
+pub(super) const COLORS: [u32; 10] = [0x4fc3f7, 0xffb74d, 0x81c784, 0xf06292, 0xba68c8, 0xfff176, 0x4db6ac, 0xe57373, 0x9fa8da, 0xa1887f];
 
-/// Each strip: its tabs in order, where it is scrolled to, what it followed last.
+/// The row under the strip that holds its map: a dot for each column.
+const MAP: f32 = 14.0;
+
+/// The strips: each holds tabs in order, one is on screen. A tab is in one
+/// strip or in none (hidden: its terminals run, nothing draws them). Kept in
+/// `strips.json` beside the view.
 #[derive(Default)]
 pub(super) struct State {
     strips: HashMap<String, Strip>,
+    /// The strips' ids, in the order they were made.
+    list: Vec<String>,
+    /// The strip on screen.
+    current: String,
+    /// The tabs placed once: one of these in no strip is hidden, not new.
+    known: HashSet<String>,
+    /// The tabs there were this run: only these leave when they are gone
+    /// (a tab of a machine that hasn't loaded yet keeps its place).
+    seen: HashSet<String>,
+    /// The focused tab when the person left it out of the strip on screen
+    /// (hid it, or opened an empty strip): the strip doesn't take it back.
+    blank: Option<String>,
+    /// The number the next strip gets.
+    next: u64,
 }
 
 #[derive(Default)]
 struct Strip {
+    name: String,
+    color: usize,
     /// The tabs of the strip, left to right.
     order: Vec<String>,
     offset: f32,
@@ -52,14 +74,118 @@ const COAST_MAX: f32 = 8000.0;
 const COAST_STALE: Duration = Duration::from_millis(100);
 
 impl State {
-    /// Brings the strip's order up to the tabs there are (`live`, as the
-    /// sidebar lists them): gone ones leave, and a new one goes right after
-    /// the tab the strip followed last, or at the end when there is none.
-    fn arrange(&mut self, strip: &str, live: &[&str]) {
-        let strip = self.strips.entry(strip.to_owned()).or_default();
-        strip.order.retain(|id| live.contains(&id.as_str()));
+    /// The strips as `strips.json` holds them; none, or a broken file: one empty strip.
+    pub(super) fn load(text: Option<String>) -> Self {
+        let mut state = Self::default();
+        let saved: Value = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let words = |v: &Value| v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+        for strip in saved["strips"].as_array().into_iter().flatten() {
+            let Some(id) = strip["id"].as_str().filter(|id| !state.strips.contains_key(*id)) else { continue };
+            let color = strip["color"].as_u64().unwrap_or(0) as usize % COLORS.len();
+            state.strips.insert(id.to_owned(), Strip { name: strip["name"].as_str().unwrap_or_default().to_owned(), color, order: words(&strip["tabs"]), ..Default::default() });
+            state.list.push(id.to_owned());
+        }
+        state.known = words(&saved["known"]).into_iter().collect();
+        state.next = saved["next"].as_u64().unwrap_or(0);
+        state.current = saved["current"].as_str().unwrap_or_default().to_owned();
+        state.ensure();
+        state
+    }
+
+    /// What `strips.json` holds.
+    pub(super) fn text(&self) -> String {
+        let mut known: Vec<&String> = self.known.iter().collect();
+        known.sort();
+        let strips: Vec<Value> = self.list.iter().filter_map(|id| Some((id, self.strips.get(id)?)))
+            .map(|(id, s)| json!({ "id": id, "name": s.name, "color": s.color, "tabs": s.order }))
+            .collect();
+        serde_json::to_string_pretty(&json!({ "current": self.current, "next": self.next, "strips": strips, "known": known })).unwrap_or_default() + "\n"
+    }
+
+    /// What mods read: each strip with its color and the tabs it shows (`live` ones).
+    pub(super) fn json(&self, live: &dyn Fn(&str) -> bool) -> Value {
+        let strips: Vec<Value> = self.list.iter().filter_map(|id| Some((id, self.strips.get(id)?)))
+            .map(|(id, s)| json!({
+                "id": id, "name": s.name, "color": format!("#{:06x}", COLORS[s.color % COLORS.len()]), "current": *id == self.current,
+                "tabs": s.order.iter().filter(|t| live(t)).collect::<Vec<_>>(),
+            }))
+            .collect();
+        json!({ "current": self.current, "strips": strips })
+    }
+
+    /// There is always a strip, and the one on screen is one of them.
+    fn ensure(&mut self) {
+        if self.list.is_empty() {
+            self.make();
+        }
+        if !self.list.contains(&self.current) {
+            self.current = self.list[0].clone();
+        }
+    }
+
+    /// A new empty strip, with the first color no strip has.
+    fn make(&mut self) -> String {
+        let id = loop {
+            self.next += 1;
+            let id = format!("k{}", self.next);
+            if !self.strips.contains_key(&id) {
+                break id;
+            }
+        };
+        let color = (0..COLORS.len()).find(|c| !self.strips.values().any(|s| s.color == *c)).unwrap_or(self.next as usize % COLORS.len());
+        self.strips.insert(id.clone(), Strip { name: format!("Strip {}", self.next), color, ..Default::default() });
+        self.list.push(id.clone());
+        id
+    }
+
+    pub(super) fn current(&self) -> &str {
+        &self.current
+    }
+
+    fn color(&self) -> u32 {
+        COLORS[self.strips.get(&self.current).map_or(0, |s| s.color) % COLORS.len()]
+    }
+
+    /// The strip a tab is in; None for a hidden one.
+    fn strip_of(&self, tab: &str) -> Option<&str> {
+        self.list.iter().find(|id| self.strips.get(*id).is_some_and(|s| s.order.iter().any(|t| t == tab))).map(String::as_str)
+    }
+
+    /// Brings the strips up to the tabs there are (`live`, as the sidebar
+    /// lists them) and to the focused one (`active`): tabs gone this run
+    /// leave, a new tab joins the strip on screen, and the strip on screen is
+    /// the focused tab's (a hidden one comes back into it).
+    fn arrange(&mut self, live: &[&str], active: Option<&str>) {
+        self.ensure();
+        let gone: Vec<String> = self.seen.iter().filter(|id| !live.contains(&id.as_str())).cloned().collect();
+        for id in &gone {
+            self.seen.remove(id);
+            self.known.remove(id);
+            for strip in self.strips.values_mut() {
+                strip.order.retain(|t| t != id);
+            }
+        }
+        self.seen.extend(live.iter().map(|id| (*id).to_owned()));
+        let new: Vec<&str> = live.iter().copied().filter(|id| !self.known.contains(*id)).collect();
+        self.place(&new);
+        if self.blank.as_deref() == active {
+            return;
+        }
+        self.blank = None;
+        let Some(active) = active.filter(|a| live.contains(a)) else { return };
+        match self.strip_of(active).map(str::to_owned) {
+            Some(strip) => self.current = strip,
+            None => self.place(&[active]),
+        }
+    }
+
+    /// Puts tabs in the strip on screen: right after the tab it followed
+    /// last, or at the end when there is none.
+    fn place(&mut self, tabs: &[&str]) {
+        self.known.extend(tabs.iter().map(|id| (*id).to_owned()));
+        let Some(strip) = self.strips.get_mut(&self.current) else { return };
         let mut at = strip.focus.as_ref().and_then(|f| strip.order.iter().position(|id| id == f)).map(|i| i + 1);
-        for id in live {
+        for id in tabs {
             if strip.order.iter().any(|o| o == id) {
                 continue;
             }
@@ -71,6 +197,58 @@ impl State {
 
     fn order(&self, strip: &str) -> &[String] {
         self.strips.get(strip).map_or(&[], |s| s.order.as_slice())
+    }
+
+    /// A new strip on screen, empty: the focused tab (`active`) stays where it is.
+    pub(super) fn add(&mut self, active: Option<String>) -> String {
+        let id = self.make();
+        self.current = id.clone();
+        self.blank = active;
+        id
+    }
+
+    /// Puts a strip on screen. The tabs to focus there, best first (the one it
+    /// followed last, then the others); None when there is no such strip.
+    pub(super) fn select(&mut self, id: &str, active: Option<String>) -> Option<Vec<String>> {
+        let strip = self.strips.get(id)?;
+        let mut tabs: Vec<String> = strip.focus.iter().filter(|f| strip.order.contains(f)).cloned().collect();
+        tabs.extend(strip.order.iter().filter(|t| Some(*t) != strip.focus.as_ref()).cloned());
+        self.current = id.to_owned();
+        self.blank = active;
+        Some(tabs)
+    }
+
+    /// Closes a strip: its tabs are hidden, their terminals run on. The last
+    /// strip can't be closed. The tabs to focus, as `select` gives them, when
+    /// the strip on screen changed.
+    pub(super) fn close(&mut self, id: &str, active: Option<String>) -> Option<Vec<String>> {
+        if self.list.len() < 2 || !self.strips.contains_key(id) {
+            return None;
+        }
+        self.strips.remove(id);
+        self.list.retain(|s| s != id);
+        if self.current != id {
+            return Some(Vec::new());
+        }
+        let next = self.list[0].clone();
+        self.select(&next, active)
+    }
+
+    /// Takes a tab out of its strip. The tabs beside it, the right one first,
+    /// for the focus to go to; None when no strip holds the tab.
+    pub(super) fn hide(&mut self, tab: &str) -> Option<Vec<String>> {
+        let id = self.strip_of(tab)?.to_owned();
+        let strip = self.strips.get_mut(&id)?;
+        let i = strip.order.iter().position(|t| t == tab)?;
+        strip.order.remove(i);
+        let mut beside: Vec<String> = strip.order[i..].to_vec();
+        beside.extend(strip.order[..i].iter().rev().cloned());
+        Some(beside)
+    }
+
+    /// The focused tab is out of the strip on screen, and stays out.
+    pub(super) fn leave_out(&mut self, active: Option<String>) {
+        self.blank = active;
     }
 
     /// The strip's offset, after bringing the focused column into view when the
@@ -211,7 +389,60 @@ impl AppWindow {
             return Vec::new();
         }
         let state = self.columns.borrow();
-        state.order(STRIP).iter().filter_map(|id| self.model.tab(id)).collect()
+        state.order(state.current()).iter().filter_map(|id| self.model.tab(id)).filter(|t| t.settled.is_none()).collect()
+    }
+
+    /// Writes the strips when they changed, and tells the mods.
+    pub(super) fn publish_strips(&mut self) -> bool {
+        if self.tab_columns().is_none() {
+            return false;
+        }
+        let (text, json) = {
+            let state = self.columns.borrow();
+            (state.text(), state.json(&|id| self.model.tab(id).is_some_and(|t| t.settled.is_none())))
+        };
+        if text != self.written_strips && self.documents.values().any(|s| s.document.is_some()) && write_atomic(&file("strips.json"), &text) {
+            self.written_strips = text;
+        }
+        mods::publish_strips(json)
+    }
+
+    /// The `strip.*` commands; Err is what went wrong.
+    pub(super) fn run_strip(&mut self, name: &str, args: &Value) -> Result<(), String> {
+        if self.tab_columns().is_none() {
+            return Err("the shown layout has no strips".into());
+        }
+        let active = self.model.active_tab().map(|t| t.id.clone());
+        let id = args.get("id").and_then(Value::as_str);
+        let shown = |this: &Self, id: &String| this.model.tab(id).is_some_and(|t| t.settled.is_none());
+        let focus = match name {
+            "strip.new" => {
+                self.columns.borrow_mut().add(active);
+                return Ok(());
+            }
+            "strip.select" => {
+                let id = id.ok_or("strip.select needs id")?;
+                self.columns.borrow_mut().select(id, active).ok_or_else(|| format!("no strip {id:?}"))?
+            }
+            "strip.close" => {
+                let id = id.map(str::to_owned).unwrap_or_else(|| self.columns.borrow().current().to_owned());
+                self.columns.borrow_mut().close(&id, active).ok_or_else(|| format!("can't close strip {id:?}"))?
+            }
+            "strip.hide" => {
+                let tab = args.get("tab").and_then(Value::as_str).map(str::to_owned).or_else(|| active.clone()).ok_or("no tab")?;
+                let beside = self.columns.borrow_mut().hide(&tab).ok_or_else(|| format!("tab {tab:?} is in no strip"))?;
+                if active.as_deref() != Some(tab.as_str()) {
+                    return Ok(());
+                }
+                self.columns.borrow_mut().leave_out(active);
+                beside
+            }
+            _ => return Err(format!("no command {name:?}")),
+        };
+        if let Some(tab) = focus.iter().find(|id| shown(self, id)) {
+            self.model.select_tab(tab);
+        }
+        Ok(())
     }
 
     /// The bounds of `tab`'s column in a strip that starts at `area`'s origin
@@ -224,14 +455,17 @@ impl AppWindow {
         let viewport = f32::from(area.size.width);
         let gap = frame.and_then(|f| f.gap).unwrap_or(0.0) * zoom;
         let state = self.columns.borrow();
-        let order = state.order(STRIP);
-        let widths = widths(order, &spec, state.wide(STRIP), viewport, gap);
+        let strip = state.current();
+        let order: Vec<String> = state.order(strip).iter().filter(|id| self.model.tab(id).is_some_and(|t| t.settled.is_none())).cloned().collect();
+        let widths = widths(&order, &spec, state.wide(strip), viewport, gap);
+        // The strip's map takes a row under the columns.
+        let height = (area.size.height - px(MAP * zoom)).max(px(0.0));
         let Some(i) = order.iter().position(|id| id == tab) else {
-            return Some((shown, Bounds::new(area.origin, gpui::size(px(width(spec.width, viewport, gap)), area.size.height))));
+            return Some((shown, Bounds::new(area.origin, gpui::size(px(width(spec.width, viewport, gap)), height))));
         };
         let (start, _) = span(&widths, gap, i);
         let origin = area.origin + point(px(lead(&widths, gap, viewport) + start), px(0.0));
-        Some((shown, Bounds::new(origin, gpui::size(px(widths[i]), area.size.height))))
+        Some((shown, Bounds::new(origin, gpui::size(px(widths[i]), height))))
     }
 
     /// `pane.resize {width}` under a scrolling layout: the pane's column takes that
@@ -242,7 +476,9 @@ impl AppWindow {
             return false;
         }
         let Some(tab) = self.model.tab_of(pane) else { return false };
-        self.columns.borrow_mut().toggle_wide(STRIP, &tab.id, share);
+        let mut state = self.columns.borrow_mut();
+        let strip = state.current().to_owned();
+        state.toggle_wide(&strip, &tab.id, share);
         true
     }
 
@@ -269,20 +505,45 @@ impl AppWindow {
         // As the sidebar lists them; a tab put away is not on the strip.
         let live: Vec<&str> = self.model.tabs().filter(|t| t.settled.is_none()).map(|t| t.id.as_str()).collect();
         let active = self.model.active_tab().map(|t| t.id.as_str());
-        let (order, widths, offset) = {
+        let (key, color, order, widths, offset) = {
             let mut state = self.columns.borrow_mut();
-            state.arrange(STRIP, &live);
-            let order = state.order(STRIP).to_vec();
-            let widths = widths(&order, spec, state.wide(STRIP), viewport, gap);
+            state.arrange(&live, active);
+            let key = state.current().to_owned();
+            // A tab of a machine that hasn't loaded yet has a place and no column.
+            let order: Vec<String> = state.order(&key).iter().filter(|id| live.contains(&id.as_str())).cloned().collect();
+            let widths = widths(&order, spec, state.wide(&key), viewport, gap);
             let focus = active.and_then(|a| order.iter().position(|id| id == a)).map(|i| (i, order[i].as_str()));
-            let offset = state.follow(STRIP, focus, &widths, gap, viewport);
-            (order, widths, offset)
+            let offset = state.follow(&key, focus, &widths, gap, viewport);
+            (key, state.color(), order, widths, offset)
         };
+        // The map: a dot for each column, lit for the ones on screen, brightest
+        // for the one in the middle. A click goes to the column.
+        let middle = offset + viewport / 2.0 - lead(&widths, gap, viewport);
+        let near_middle = (0..widths.len()).min_by(|a, b| {
+            let d = |i: usize| { let (s, e) = span(&widths, gap, i); ((s + e) / 2.0 - middle).abs() };
+            d(*a).total_cmp(&d(*b))
+        });
+        let ink: Hsla = gpui::rgb(color).into();
+        let mut map = div().absolute().left_0().right_0().bottom_0().h(px(MAP * zoom)).flex().flex_row().items_center().justify_center().gap(px(6.0 * zoom));
+        for (i, id) in order.iter().enumerate() {
+            let (start, end) = span(&widths, gap, i);
+            let on_screen = end > offset + 1.0 && start < offset + viewport - 1.0;
+            let (size, fill) = match (Some(i) == near_middle, on_screen) {
+                (true, _) => (8.0, ink),
+                (false, true) => (6.0, ink.opacity(0.45)),
+                (false, false) => (6.0, c("muted").opacity(0.3)),
+            };
+            let tab = id.clone();
+            map = map.child(div().id(("strip-dot", i)).flex_none().size(px(size * zoom)).rounded_full().bg(fill).cursor_pointer()
+                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                    this.run("tab.select", json!({ "id": tab }), window, cx);
+                })));
+        }
         let left = lead(&widths, gap, viewport) - offset;
         let mut strip = div()
             .absolute()
             .top_0()
-            .bottom_0()
+            .bottom(px(MAP * zoom))
             .left(px(left))
             .w(px(total(&widths, gap)))
             .flex()
@@ -316,13 +577,14 @@ impl AppWindow {
                     let now = Instant::now();
                     if event.touch_phase == TouchPhase::Ended {
                         // The fingers left: the strip coasts on at the swipe's speed.
-                        let Some(coast) = this.columns.borrow_mut().release(STRIP, now) else { return };
+                        let Some(coast) = this.columns.borrow_mut().release(&key, now) else { return };
+                        let key = key.clone();
                         cx.spawn(async move |this, cx| {
                             loop {
                                 cx.background_executor().timer(Duration::from_millis(8)).await;
                                 let moving = this.update(cx, |this, cx| {
                                     cx.notify();
-                                    this.columns.borrow_mut().coast(STRIP, coast, Instant::now())
+                                    this.columns.borrow_mut().coast(&key, coast, Instant::now())
                                 });
                                 if !moving.unwrap_or(false) {
                                     return;
@@ -336,11 +598,12 @@ impl AppWindow {
                         return;
                     }
                     let dx = f32::from(event.delta.pixel_delta(window.line_height()).x);
-                    this.columns.borrow_mut().nudge(STRIP, -dx, now);
+                    this.columns.borrow_mut().nudge(&key, -dx, now);
                     cx.stop_propagation();
                     cx.notify();
                 }))
                 .child(strip)
+                .child(map)
                 .into_any_element(),
         )
     }
@@ -380,21 +643,62 @@ mod tests {
         assert_eq!(span(&widths, 0.0, 2), (1100.0, 1600.0));
     }
 
+    fn tabs(state: &State, strip: &str) -> Vec<String> {
+        state.order(strip).to_vec()
+    }
+
     #[test]
     fn the_strip_starts_in_the_sidebars_order_and_a_new_tab_goes_right_of_the_followed_one() {
-        let mut state = State::default();
-        state.arrange("tab", &["a", "b", "c"]);
-        assert_eq!(state.order("tab"), ids(&["a", "b", "c"]));
+        let mut state = State::load(None);
+        let k = state.current().to_owned();
+        state.arrange(&["a", "b", "c"], Some("a"));
+        assert_eq!(tabs(&state, &k), ids(&["a", "b", "c"]));
         // The strip follows b; d and e are new, wherever the sidebar lists them.
-        state.follow("tab", Some((1, "b")), &[500.0; 3], 0.0, 1000.0);
-        state.arrange("tab", &["d", "a", "b", "c", "e"]);
-        assert_eq!(state.order("tab"), ids(&["a", "b", "d", "e", "c"]));
+        state.follow(&k, Some((1, "b")), &[500.0; 3], 0.0, 1000.0);
+        state.arrange(&["d", "a", "b", "c", "e"], Some("b"));
+        assert_eq!(tabs(&state, &k), ids(&["a", "b", "d", "e", "c"]));
         // A closed tab leaves; the others keep their places.
-        state.arrange("tab", &["d", "a", "c", "e"]);
-        assert_eq!(state.order("tab"), ids(&["a", "d", "e", "c"]));
-        // Nothing followed (its tab is gone): a new one goes last.
-        state.arrange("tab", &["a", "c", "d", "e", "f"]);
-        assert_eq!(state.order("tab"), ids(&["a", "d", "e", "c", "f"]));
+        state.arrange(&["d", "a", "c", "e"], Some("a"));
+        assert_eq!(tabs(&state, &k), ids(&["a", "d", "e", "c"]));
+    }
+
+    #[test]
+    fn a_hidden_tab_stays_out_until_it_is_focused_and_a_new_strip_starts_empty() {
+        let mut state = State::load(None);
+        let first = state.current().to_owned();
+        state.arrange(&["a", "b", "c"], Some("b"));
+        // Hiding b: the focus goes to the tab on its right, then to the left ones.
+        assert_eq!(state.hide("b"), Some(ids(&["c", "a"])));
+        state.arrange(&["a", "b", "c"], Some("c"));
+        assert_eq!(tabs(&state, &first), ids(&["a", "c"]));
+        // A new strip is empty, and the focused tab stays in its own.
+        let second = state.add(Some("c".into()));
+        state.arrange(&["a", "b", "c"], Some("c"));
+        assert_eq!((state.current(), tabs(&state, &second)), (second.as_str(), vec![]));
+        // Focusing the hidden tab shows it in the strip on screen; a new tab joins it too.
+        state.arrange(&["a", "b", "c", "d"], Some("b"));
+        assert_eq!(tabs(&state, &second), ids(&["d", "b"]));
+        // Focusing a tab of another strip puts that strip on screen.
+        state.arrange(&["a", "b", "c", "d"], Some("a"));
+        assert_eq!(state.current(), first);
+    }
+
+    #[test]
+    fn strips_come_back_from_their_file_and_a_tab_not_loaded_yet_keeps_its_place() {
+        let mut state = State::load(None);
+        state.arrange(&["a", "mac", "b"], Some("a"));
+        state.hide("b");
+        let second = state.add(Some("a".into()));
+        let mut back = State::load(Some(state.text()));
+        assert_eq!(back.text(), state.text());
+        // The other machine hasn't loaded: its tab keeps its place, b stays hidden.
+        back.arrange(&["a", "b"], Some("a"));
+        let first = back.current().to_owned();
+        assert_ne!(first, second);
+        assert_eq!(tabs(&back, &first), ids(&["a", "mac"]));
+        // The last strip can't be closed; closing the other hides nothing here.
+        assert!(back.close(&second, None).is_some());
+        assert!(back.close(&first, None).is_none());
     }
 
     #[test]
