@@ -54,6 +54,8 @@ struct Strip {
     viewport: f32,
     /// The widened column and its share of the tab area.
     wide: Option<(String, f32)>,
+    /// The tab whose column the next frame puts at the area's left edge.
+    aim: Option<String>,
     /// How far the strip can scroll, as the last frame measured it.
     max: f32,
     /// The hand's speed (pixels a second) and when it was last measured.
@@ -277,7 +279,21 @@ impl State {
             i = to;
             moved = true;
         }
+        if moved {
+            // The view follows the moved column: moved left, it is the right half and its
+            // new left neighbor the left half; moved right, it is the left half.
+            let left = if by < 0 { strip.order[..i].iter().rev().find(|t| live(t)) } else { None };
+            strip.aim = Some(left.unwrap_or(&strip.order[i]).clone());
+        }
         moved
+    }
+
+    /// Takes the column the frame must put at the left edge (see `shift`): its offset.
+    fn aimed(&mut self, strip: &str, order: &[String], widths: &[f32], gap: f32) {
+        let Some(s) = self.strips.get_mut(strip) else { return };
+        let Some(i) = s.aim.take().and_then(|a| order.iter().position(|id| *id == a)) else { return };
+        s.offset = span(widths, gap, i).0;
+        s.coasting = false;
     }
 
     /// Moves a tab to the end of a strip, from another strip or from hiding.
@@ -628,6 +644,7 @@ impl AppWindow {
             let order: Vec<String> = state.order(&key).iter().filter(|id| live.contains(&id.as_str())).cloned().collect();
             let widths = widths(&order, spec, state.wide(&key), viewport, gap);
             let focus = active.and_then(|a| order.iter().position(|id| id == a)).map(|i| (i, order[i].as_str()));
+            state.aimed(&key, &order, &widths, gap);
             let offset = state.follow(&key, focus, &widths, gap, viewport);
             (key, state.color(), order, widths, offset)
         };
@@ -965,5 +982,15 @@ mod tests {
         assert_eq!(s.order(s.current()), ["a", "b", "c"]);
         assert!(s.shift("a", 1, &shown) && !s.shift("a", 1, &shown));
         assert_eq!(s.order(s.current()), ["b", "a", "c"]);
+        // The view follows: moved right, the moved column is the left half.
+        let (order, widths, key) = (s.order(s.current()).to_vec(), [500.0, 500.0, 500.0], s.current().to_owned());
+        s.aimed(&key, &order, &widths, 0.0);
+        assert_eq!(s.strips[&key].offset, 500.0);
+        // Moved left, its new left neighbor is the left half.
+        assert!(s.shift("c", -1, &all));
+        let order = s.order(&key).to_vec();
+        assert_eq!(order, ["b", "c", "a"]);
+        s.aimed(&key, &order, &widths, 0.0);
+        assert_eq!(s.strips[&key].offset, 0.0);
     }
 }

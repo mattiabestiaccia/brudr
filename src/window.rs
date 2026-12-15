@@ -3903,8 +3903,15 @@ impl AppWindow {
                     Err(e) => return self.fail(e),
                 };
                 let explicit = Self::arg(a, "pane").is_some();
+                // Personal brudr: under the scrolling layout a tab is a column, so swapping
+                // sideways moves the focused tab's column one place along its strip.
+                let column = match by {
+                    SwapBy::Direction(dir @ ("left" | "right")) if !explicit && self.tab_columns().is_some() => Some(if dir == "left" { -1 } else { 1 }),
+                    _ => None,
+                };
                 let pane = Self::owned(a, "pane").or_else(|| self.model.focused_pane());
                 let r = match (by, pane) {
+                    _ if column.is_some() => self.run_strip("strip.shift", &json!({ "by": column })),
                     (SwapBy::Direction(dir), Some(pane)) => self.swap_pane(&pane, explicit, dir),
                     (SwapBy::Direction(_), None) => Ok(()),
                     (SwapBy::Target(target), Some(pane)) => self.model.swap_panes(&pane, target),

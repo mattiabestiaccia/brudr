@@ -120,13 +120,20 @@ export function soloPresenti(valori, ids) {
 // "apri" opens a folder in the system's file manager.
 // strisce: what strips() gives under a scrolling layout; a tab's menu then moves it to another
 // strip or hides it from its own.
+// The rows of a tab's menu about strips (`strisce`: the host's strips()): to another strip, to a
+// new one, out of its own. Empty when the layout has no strips. Shared by the tab's menu and the
+// agent's (an agent's row has its own menu, which lacked them until 15 December 2026).
+export function vociStriscia(tab, strisce) {
+  const tutte = strisce?.strips ?? [];
+  const mia = tutte.find((s) => s.tabs.includes(tab));
+  const sposta = tutte.filter((s) => s !== mia).map((s) => [`striscia-${s.id}`, `Sposta in ${s.name}`, "strip.move", { tab, id: s.id }]);
+  if (tutte.length) sposta.push(["striscia-nuova", "Sposta in una striscia nuova", "strip.new", { tab }]);
+  return [...sposta, ...(mia ? [["nascondi", "Nascondi dalla striscia", "strip.hide", { tab }]] : [])];
+}
+
 export function vociMenu(m, elenco = [], strisce = null) {
   if (m?.tipo === "scheda") {
-    const tutte = strisce?.strips ?? [];
-    const mia = tutte.find((s) => s.tabs.includes(m.id));
-    const sposta = tutte.filter((s) => s !== mia).map((s) => [`striscia-${s.id}`, `Sposta in ${s.name}`, "strip.move", { tab: m.id, id: s.id }]);
-    if (tutte.length) sposta.push(["striscia-nuova", "Sposta in una striscia nuova", "strip.new", { tab: m.id }]);
-    const nascondi = mia ? [["nascondi", "Nascondi dalla striscia", "strip.hide", { tab: m.id }]] : [];
+    const sposta = vociStriscia(m.id, strisce), nascondi = [];
     return [
     ["rinomina", "Rinomina", "tab.rename", { id: m.id }],
     ["nuova", "Nuova scheda", "tab.new", { space: m.space }],

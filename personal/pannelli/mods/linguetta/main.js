@@ -10,7 +10,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
-import { panes, props, run, theme, home, shared, strips } from "herdr";
+import { panes, props, run, theme, home, shared, strips, keys, window } from "herdr";
 
 const STATI = { working: "Al lavoro", blocked: "Aspetta te", done: "Ha finito", idle: "Fermo" };
 
@@ -23,6 +23,17 @@ function breve(cwd) {
   if (!cwd) return "—";
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+}
+
+// The key that moves the focused column that way (pane.swap:left|right, which the scrolling
+// layout reads as a move along the strip), written as the platform shows it; the arrow keys first.
+export function tasto(elenco, verso, piattaforma) {
+  const mac = piattaforma === "macos";
+  const mod = { cmd: mac ? "⌘" : "Ctrl+", ctrl: mac ? "⌃" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+", option: mac ? "⌥" : "Alt+",
+    left: "←", right: "→" };
+  const tutti = (elenco ?? []).filter((k) => k.section === "global" && k.action === `pane.swap:${verso}`);
+  const b = tutti.find((k) => k.keys.endsWith(`-${verso}`)) ?? tutti[0];
+  return b ? b.keys.split("-").map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("") : null;
 }
 
 export default class Linguetta extends View {
@@ -76,11 +87,11 @@ export default class Linguetta extends View {
     // The arrows beside the tab move the column one place along its strip (M121, 15 December 2026).
     const ordine = (strips()?.strips ?? []).find((s) => s.tabs.includes(p.tab))?.tabs ?? [];
     const posto = ordine.indexOf(p.tab);
-    const freccia = (verso, by, etichetta, puo) => div().id(`linguetta-${verso}-${pane}`).flex_none().h(22).w(20).flex().items_center().justify_center()
+    const freccia = (verso, by, nome, puo) => { const k = tasto(keys(), verso, window()?.platform); const etichetta = k ? `${nome} (${k})` : nome; return div().id(`linguetta-${verso}-${pane}`).flex_none().h(22).w(20).flex().items_center().justify_center()
       .rounded(7).bg(t.chrome).border(1).border_color(t.border).text_color(puo ? t.muted : t.border)
       .when(puo, (el) => el.cursor_pointer().tooltip(etichetta).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); run("strip.shift", { tab: p.tab, by }); }))
-      .child(svg(`mods/workspace-chrome/chevron-${verso}.svg`).size(12).flex_none());
+      .child(svg(`mods/workspace-chrome/chevron-${verso}.svg`).size(12).flex_none()); };
     return h_flex().id(`linguetta-fascia-${pane}`).size_full().gap(4).justify_center().items_center()
       .child(freccia("left", -1, "Sposta la colonna a sinistra", posto > 0))
       .child(HoverCard.new(`linguetta-carta-${pane}`).anchor("bottom_left").open_delay(200).close_delay(300)

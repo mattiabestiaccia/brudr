@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
 import {
-  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti, vociMenu,
+  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti, vociMenu, vociStriscia,
 } from "./mods/spazi/scelte.js";
 import { sha256, MOTIVO } from "./mods/spazi/tipi.js";
 
@@ -925,4 +925,7 @@ test("spazi: under strips a click hides a shown tab and shows a hidden one; a st
   const voci = vociMenu({ tipo: "scheda", id: "a", space: "s1" }, [], strisce).filter((v) => v !== "-").map((v) => [v[0], v[2], v[3]]);
   assert.deepEqual(voci.slice(2, 5), [["striscia-k2", "strip.move", { tab: "a", id: "k2" }], ["striscia-nuova", "strip.new", { tab: "a" }],
     ["nascondi", "strip.hide", { tab: "a" }]]);
+  // An agent's row has its own menu: the same rows about strips are there.
+  assert.deepEqual(vociStriscia("b", strisce).map((v) => v[0]), ["striscia-k1", "striscia-k2", "striscia-nuova"]);
+  assert.deepEqual(vociStriscia("a", null), []);
 });

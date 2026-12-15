@@ -38,7 +38,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile, strips } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { vociMenu, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
+import { vociMenu, vociStriscia, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
 import { classifica, coloreTipo, codiceDi, macchinaDi, cartellaDi, leggiAmbiente, leggiMeta, MOTIVO, etichettaTipo, iconaFamiglia, nomeFamiglia, ultimeRighe } from "./tipi.js";
 
 function find(node, id) {
@@ -381,7 +381,9 @@ export default class Spaces extends View {
 
   // Right-click on an agent's row: the agent's menu (props.menuAgente: { address, pane, tab }).
   apriMenuAgente(m) {
-    openOverlay({ mod: "spazi", kind: "popup", width: 250, height: ALTEZZA_MENU_AGENTE, props: { menuAgente: { address: m.address, pane: m.pane ?? null, tab: m.tab ?? null } } });
+    // With strips, the rows that move the agent's tab to another strip, to a new one, out of its own.
+    const strisce = m.tab ? vociStriscia(m.tab, strips()).length : 0;
+    openOverlay({ mod: "spazi", kind: "popup", width: 250, height: ALTEZZA_MENU_AGENTE + (strisce ? 9 + 28 * strisce : 0), props: { menuAgente: { address: m.address, pane: m.pane ?? null, tab: m.tab ?? null } } });
   }
 
   // ---- the sessions: kinds, workers, states (once per render)
@@ -661,6 +663,9 @@ export default class Spaces extends View {
       }, { attiva: Boolean(cartella) && !remota }))
       // Pinned is the core's label: the shipped Agents list of the main layout keeps it on top.
       .child(voce("agente-fissa", pinned ? "Togli da in cima" : "Fissa in cima", () => { chiudi(); run("terminal.pin", { terminal: address, pinned: !pinned }); }))
+      .when(Boolean(tab) && vociStriscia(tab, strips()).length > 0, (el) => el
+        .child(div().h(1).mx(4).my(4).bg(t.border))
+        .children(vociStriscia(tab, strips()).map((v) => voce(`agente-${v[0]}`, v[1], () => { chiudi(); run(v[2], v[3]); }))))
       .child(div().h(1).mx(4).my(4).bg(t.border))
       .child(voce("agente-chiudi", "Chiudi la sessione…", () => {
         chiudi();
