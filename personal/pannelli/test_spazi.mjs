@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
 import {
-  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti, vociMenu, vociStriscia,
+  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti, menuDi, pallini, vociStriscia,
 } from "./mods/spazi/scelte.js";
 import { sha256, MOTIVO } from "./mods/spazi/tipi.js";
 
@@ -134,7 +134,7 @@ pacchetto("gpui-base", `
 export const h_flex = () => globalThis.ELEMENTO("h_flex");
 export const v_flex = () => globalThis.ELEMENTO("v_flex");`);
 const NOMI = ["spaces", "machines", "panes", "agents", "terminals", "setAgentOrder", "run", "openOverlay", "closeOverlay", "props", "exec", "hc",
-  "home", "settings", "notify", "theme", "shared", "setShared", "watchFolder", "window", "layout", "readTextFile", "strips"];
+  "home", "settings", "notify", "theme", "shared", "setShared", "watchFolder", "window", "layout", "readTextFile", "writeTextFile", "strips", "keys"];
 pacchetto("herdr", NOMI.map((n) => `export const ${n} = (...a) => globalThis.FINTO.${n}(...a);`).join("\n"));
 globalThis.localStorage = { mem: new Map(), getItem(k) { return this.mem.get(k) ?? null; }, setItem(k, v) { this.mem.set(k, String(v)); }, removeItem(k) { this.mem.delete(k); } };
 
@@ -217,12 +217,15 @@ class Finto {
   }
   machines() { return this.collegate.map((name) => ({ name, layout: "ready" })); }
   strips() { return this.strisce ?? { current: "", strips: [] }; }
+  keys() { return this.tasti ?? []; }
+  async writeTextFile(p, testo) { this.scritti = [...(this.scritti ?? []), [p, testo]]; return null; }
   panes() { return structuredClone(this.riquadri); }
   run(n, a = {}) { this.comandi.push([n, a]); return null; }
   openOverlay(o) { this.overlay.push(o); return "ov"; }
   closeOverlay(id) { this.chiusi.push(id); return null; }
   props() { return this.proprieta; }
   async hc(args) {
+    if (args[0] === "send") { (this.hcs ??= []).push(args); return { code: 0, stdout: "", stderr: "" }; }
     if (args[0] === "read") { (this.hcs ??= []).push(args); return this.lettura ?? { code: 1, stdout: "", stderr: "no" }; }
     if (args.join(" ") !== "machine ls --json") return { code: 1, stdout: "", stderr: "" };
     const machines = [...this.collegate.map((name) => ({ name, state: "connected", target: name })), ...(this.via ?? [])];
@@ -432,7 +435,7 @@ test("spazi: a click on a tab shows it; right-click opens the agent's menu or th
   cerca(albero, "scheda-b").click();
   assert.deepEqual(finto.comandi.filter(([n]) => n !== "space.move"), [["space.select", { id: "s1" }], ["tab.select", { id: "b" }]]);
   cerca(albero, "scheda-a").giu.right();
-  assert.deepEqual(finto.overlay.at(-1), { mod: "spazi", kind: "popup", width: 250, height: 250, props: { menuAgente: { address: "t1", pane: "p1", tab: "a" } } },
+  assert.deepEqual(finto.overlay.at(-1), { mod: "spazi", kind: "popup", width: 236, height: 179, props: { menuAgente: { address: "t1", pane: "p1", tab: "a" } } },
     "the agent's menu is this mod's popup now");
   cerca(albero, "scheda-b").giu.right();
   assert.deepEqual(finto.overlay.at(-1).props, { menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } });
@@ -451,27 +454,43 @@ test("spazi: the menu of a space shows the picker as a row and every action in t
   const v = new Spazi();
   v.init({}, contesto());
   let m = v.render(contesto());
-  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-agente-ccm", "menu-agente-agm", "menu-rinomina",
-    "menu-copia", "menu-apri", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli", "menu-chiudi"]);
-  assert.equal(ids(m).filter((i) => i.startsWith("icona-")).length, 0, "the picker is closed until its row is clicked");
+  // The plain actions are icons, two per row; the profiles and the worktrees are groups, closed.
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-rinomina", "menu-picker", "menu-copia", "menu-apri", "menu-chiudi",
+    "menu-terminale", "menu-agenti", "menu-worktree", "menu-superfile", "menu-neovim"]);
+  finto.tasti = [{ section: "global", action: "space.rename", keys: "shift-f2" }];
+  m = v.render(contesto());
+  assert.equal(cerca(m, "menu-rinomina").chiamate.find((c) => c[0] === "tooltip")[1], "Rinomina  ·  Shift+F2", "name and key on hover");
+  assert.equal(ids(m).filter((i) => i.startsWith("icona-")).length, 0, "the picker is closed until its icon is clicked");
   cerca(m, "menu-terminale").click();
   assert.deepEqual(finto.comandi.at(-1), ["tab.new", { space: "s1" }]);
-  cerca(m, "menu-agente-agm").click();
-  assert.deepEqual(finto.comandi.slice(-2), [["space.select", { id: "s1" }], ["pannelli.scheda-agm", {}]]);
   cerca(m, "menu-rinomina").click();
   assert.deepEqual(finto.comandi.at(-1), ["space.rename", { id: "s1" }]);
-  cerca(m, "menu-worktree-apri").click();
-  assert.deepEqual(finto.overlay.at(-1), { mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: "s1", action: "open" } });
+  cerca(m, "menu-neovim").click();
+  assert.deepEqual(finto.comandi.slice(-2), [["space.select", { id: "s1" }], ["pannelli.pannello-neovim", {}]]);
   cerca(m, "menu-picker").click();
   assert.deepEqual(finto.overlay.at(-1).props, { selettore: { tipo: "spazio", id: "s1", nome: "casa" } });
+  // A group opens the same menu again, taller, with its rows.
+  cerca(m, "menu-agenti").click();
+  assert.equal(finto.overlay.at(-1).props.menuSpazio.aperto, "agenti");
+  finto.proprieta = { overlay: "ov5", menuSpazio: finto.overlay.at(-1).props.menuSpazio };
+  m = v.render(contesto());
+  assert.deepEqual(fuori(m).slice(6, 10), ["menu-terminale", "menu-agenti", "menu-agente-ccm", "menu-agente-agm"]);
+  assert.ok(finto.overlay.at(-1).height >= altezza(cerca(m, "menu-spazio"), 16, 236), "nothing clipped");
+  cerca(m, "menu-agente-agm").click();
+  assert.deepEqual(finto.comandi.slice(-2), [["space.select", { id: "s1" }], ["pannelli.scheda-agm", {}]]);
+  finto.proprieta = { overlay: "ov5", menuSpazio: { ...finto.proprieta.menuSpazio, aperto: "worktree" } };
+  m = v.render(contesto());
+  assert.deepEqual(fuori(m).slice(8, 12), ["menu-worktree", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli"]);
+  cerca(m, "menu-worktree-apri").click();
+  assert.deepEqual(finto.overlay.at(-1), { mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: "s1", action: "open" } });
   // A space on another machine: its folder can be copied, not opened here. Not a repository: no worktrees.
   finto.proprieta = { overlay: "ov6", menuSpazio: { tipo: "spazio", id: "s1", nome: "casa", git: null, cartella: "/srv/x", remota: true } };
   m = v.render(contesto());
-  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-terminale", "menu-rinomina", "menu-copia", "menu-chiudi"],
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-rinomina", "menu-picker", "menu-copia", "menu-chiudi", "menu-terminale"],
     "the profiles run on this machine: a remote space gets only a plain terminal");
   finto.proprieta = { overlay: "ov7", menuSpazio: { tipo: "scheda", id: "b", space: "s1", nome: "note" } };
   m = v.render(contesto());
-  assert.deepEqual(fuori(m), ["menu-spazio", "menu-picker", "menu-rinomina", "menu-nuova", "menu-chiudi"]);
+  assert.deepEqual(fuori(m), ["menu-spazio", "menu-rinomina", "menu-picker", "menu-chiudi"]);
   cerca(m, "menu-chiudi").click();
   assert.deepEqual(finto.comandi.at(-1), ["tab.close", { id: "b" }]);
 });
@@ -830,27 +849,32 @@ test("spazi: the agent's menu, a popup of this mod; its entries", async () => {
   menu.init({}, contesto());
   const c2 = contesto();
   let m = menu.render(c2);
-  assert.deepEqual(ids(m), ["menu-agente", "agente-vai", "agente-rinomina", "agente-copia", "agente-cartella", "agente-fissa", "agente-chiudi"]);
+  assert.deepEqual(ids(m), ["menu-agente", "agente-rinomina", "agente-copia-percorso", "agente-cartella", "agente-chiudi", "agente-copia", "agente-comandi"]);
   assert.equal(testi(m)[0], "Claude · terminale t4");
-  cerca(m, "agente-vai").click();
   cerca(m, "agente-rinomina").click();
-  cerca(m, "agente-fissa").click();
-  assert.deepEqual(finto.comandi.slice(-3), [["pane.focus", { pane: "p-t4" }], ["tab.rename", { id: "tab-t4" }], ["terminal.pin", { terminal: "t4", pinned: true }]]);
+  assert.deepEqual(finto.comandi.at(-1), ["tab.rename", { id: "tab-t4" }]);
   cerca(m, "agente-cartella").click();
   assert.deepEqual(finto.esecuzioni.at(-1).slice(0, 2), ["xdg-open", [`${CASA}/vibes`]], "the folder opens on this computer");
+  cerca(m, "agente-copia-percorso").click(null, c2);
+  assert.equal(c2.appunti, `${CASA}/vibes`);
   cerca(m, "agente-chiudi").click();
   assert.deepEqual([finto.overlay.at(-1).mod, finto.overlay.at(-1).props.command], ["confirm", { name: "terminal.kill", args: { terminal: "t4" } }], "close asks first");
-  finto.lettura = { code: 0, stdout: Array.from({ length: 100 }, (_, i) => `riga ${i}`).join("\n") + "\n\n", stderr: "" };
-  finto.chiusi = [];
+  // Claude copies its last answer itself: /copy goes in its prompt.
+  finto.lettura = { code: 0, stdout: "", stderr: "" };
   cerca(m, "agente-copia").click(null, c2);
-  await Promise.allSettled([...c2.attese]);
-  assert.deepEqual(finto.hcs.at(-1), ["read", "t4", "--lines", "60"]);
-  assert.deepEqual([c2.appunti.split("\n").length, c2.appunti.split("\n").at(-1)], [60, "riga 99"]);
-  assert.deepEqual(finto.chiusi, ["ov9"]);
+  assert.deepEqual(finto.hcs.at(-1), ["send", "t4", "/copy"]);
+  // Mattia's commands, from his file, are rows that write themselves in the prompt.
+  finto.proprieta = { overlay: "ov9", menuAgente: { ...o.props.menuAgente, comandi: ["/compact"] } };
+  m = menu.render(contesto());
+  cerca(m, "agente-comando-0").click();
+  assert.deepEqual(finto.hcs.at(-1), ["send", "t4", "/compact"]);
+  finto.proprieta = { overlay: "ov9", menuAgente: o.props.menuAgente };
   // Another machine's agent: no folder to open here.
   finto.proprieta = { overlay: "ov9", menuAgente: { address: "vps/t7" } };
   m = menu.render(contesto());
   assert.equal(cerca(m, "agente-cartella").click ?? null, null);
+  cerca(m, "agente-copia").click();
+  assert.deepEqual(finto.hcs.at(-1), ["send", "vps/t7", "/copy"], "on its machine, through hc");
   // The popup is tall enough for every row.
   assert.ok(o.height >= altezza(cerca(menu.render(contesto()), "menu-agente"), 16, o.width), "nothing clipped");
 });
@@ -922,9 +946,11 @@ test("spazi: under strips a click hides a shown tab and shows a hidden one; a st
   cerca(albero, "scheda-b").click();
   assert.deepEqual(finto.comandi.at(-1), ["tab.select", { id: "b" }]);
   // The menu of a tab: to the other strip, to a new one, out of its own.
-  const voci = vociMenu({ tipo: "scheda", id: "a", space: "s1" }, [], strisce).filter((v) => v !== "-").map((v) => [v[0], v[2], v[3]]);
-  assert.deepEqual(voci.slice(2, 5), [["striscia-k2", "strip.move", { tab: "a", id: "k2" }], ["striscia-nuova", "strip.new", { tab: "a" }],
-    ["nascondi", "strip.hide", { tab: "a" }]]);
+  const menu = menuDi({ tipo: "scheda", id: "a", space: "s1" }, [], strisce);
+  assert.deepEqual(menu.strisce.map((v) => [v.id, v.comando, v.args, v.colore]), [["striscia-k2", "strip.move", { tab: "a", id: "k2" }, strisce.strips[1].color],
+    ["striscia-nuova", "strip.new", { tab: "a" }, null]], "the strips are dots of their colors, then a new one");
+  assert.deepEqual(menu.icone.map((v) => [v.id, v.comando]), [["rinomina", "tab.rename"], ["picker", "picker"], ["nascondi", "strip.hide"], ["chiudi", "tab.close"]]);
+  assert.deepEqual(pallini("a", null), []);
   // An agent's row has its own menu: the same rows about strips are there.
   assert.deepEqual(vociStriscia("b", strisce).map((v) => v[0]), ["striscia-k1", "striscia-k2", "striscia-nuova"]);
   assert.deepEqual(vociStriscia("a", null), []);

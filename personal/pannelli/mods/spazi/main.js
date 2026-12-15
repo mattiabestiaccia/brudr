@@ -19,7 +19,7 @@
 // - a space's row shows the most urgent dot of its sessions when it is folded, and on the rail;
 // - right-click on a space or a tab: its menu (a popup of this mod, props.menuSpazio): "Icona e
 //   colore" opens the picker (props.selettore), then the shipped actions in one list (scelte.js
-//   vociMenu); on an agent's row: the agent's menu (props.menuAgente): go to its terminal, rename,
+//   menuDi); on an agent's row: the agent's menu (props.menuAgente): rename,
 //   copy its last lines, open its folder, pin, close the session (asks first);
 // - the arrow in the header narrows the sidebar to its rail and widens it back; on the rail only
 //   icons and colors, names in tooltips.
@@ -36,9 +36,9 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile, strips } from "herdr";
+import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, closeOverlay, props, exec, hc, home, settings, notify, theme, shared, setShared, watchFolder, window, layout, readTextFile, writeTextFile, strips, keys } from "herdr";
 import { aspetto, distroDi } from "./macchine.js";
-import { vociMenu, vociStriscia, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
+import { menuDi, pallini, tastoDi, vociStriscia, altezzaMenu, ELENCO_SCHEDE, ICONE, COLORI, percorsoIcona, iconaSpazio, coloreSpazio, aspettoScheda, conIcona, conColore, conScelta, soloPresenti, nomeScheda, CHIAVE_ICONE, CHIAVE_COLORI, CHIAVE_SCHEDE } from "./scelte.js";
 import { classifica, coloreTipo, codiceDi, macchinaDi, cartellaDi, leggiAmbiente, leggiMeta, MOTIVO, etichettaTipo, iconaFamiglia, nomeFamiglia, ultimeRighe } from "./tipi.js";
 
 function find(node, id) {
@@ -74,7 +74,11 @@ const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b
 
 const RILEGGI_MS = 30000; // a task record not found yet is read again after this
 const RIGHE = 60; // "Copia le ultime righe": how many
-const ALTEZZA_MENU_AGENTE = 250;
+// The commands of the agent's menu: Mattia's own, a line each ("#": a comment).
+const FILE_COMANDI = ".config/brudr/comandi-agente.txt";
+const TESTA_COMANDI = "# Comandi del menu degli agenti: uno per riga. Un clic lo scrive nel prompt e preme Invio.\n/copy\n";
+// The families whose prompt copies the last answer with /copy (their docs, 15 December 2026).
+const CON_COPY = ["claude", "codex", "pi"];
 
 // Urgency of a state: the dot of a folded space is its sessions' most urgent.
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -99,6 +103,10 @@ export default class Spaces extends View {
   init(_props, cx) {
     if (props()?.selettore || props()?.menuSpazio || props()?.menuAgente) return; // a popup: no list to keep
     this.host = null; // this computer's name, for its header
+    this.comandi = []; // Mattia's commands for the agent's menu (FILE_COMANDI)
+    readTextFile(`${home()}/${FILE_COMANDI}`).then((testo) => {
+      this.comandi = String(testo ?? "").split("\n").map((r) => r.trim()).filter((r) => r && !r.startsWith("#")).slice(0, 12);
+    }).catch(() => null);
     cx.spawn(async (cx) => {
       const r = await exec("uname", ["-n"], { timeout: 5000 }).catch(() => null);
       const nome = r?.code === 0 ? r.stdout.trim() : "";
@@ -381,9 +389,54 @@ export default class Spaces extends View {
 
   // Right-click on an agent's row: the agent's menu (props.menuAgente: { address, pane, tab }).
   apriMenuAgente(m) {
-    // With strips, the rows that move the agent's tab to another strip, to a new one, out of its own.
-    const strisce = m.tab ? vociStriscia(m.tab, strips()).length : 0;
-    openOverlay({ mod: "spazi", kind: "popup", width: 250, height: ALTEZZA_MENU_AGENTE + (strisce ? 9 + 28 * strisce : 0), props: { menuAgente: { address: m.address, pane: m.pane ?? null, tab: m.tab ?? null } } });
+    const comandi = this.comandi ?? [];
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(this.menuDiAgente(m), 2 + comandi.length),
+      props: { menuAgente: { address: m.address, pane: m.pane ?? null, tab: m.tab ?? null, ...(comandi.length ? { comandi } : {}) } } });
+  }
+
+  // The agent's menu as menuDi gives a tab's: the plain actions as icons, the strips as dots.
+  menuDiAgente(m) {
+    const address = m.address;
+    const rec = terminals().find((x) => x.address === address) ?? null;
+    const tab = m.tab ?? agents().find((x) => x.address === address)?.tab ?? null;
+    const cartella = cartellaDi(rec), remota = macchinaDi({ address });
+    const W = "mods/workspace-chrome/", QUI = "mods/spazi/icone/";
+    const nascosta = !tab || !vociStriscia(tab, strips()).some((v) => v[0] === "nascondi");
+    return {
+      icone: [
+        { id: "rinomina", testo: "Rinomina", comando: "tab.rename", args: { id: tab }, icona: `${W}square-pen.svg`, attiva: Boolean(tab) },
+        { id: "copia-percorso", testo: "Copia il percorso", comando: "copia", args: { testo: cartella }, icona: `${W}files.svg`, attiva: Boolean(cartella) },
+        // A folder here opens in the system's file manager; another machine's folder isn't on this screen.
+        { id: "cartella", testo: "Apri la cartella", comando: "apri", args: { cartella }, icona: `${W}folder.svg`, attiva: Boolean(cartella) && !remota },
+        ...(nascosta ? [] : [{ id: "nascondi", testo: "Nascondi dalla striscia", comando: "strip.hide", args: { tab }, icona: `${QUI}occhio-no.svg` }]),
+        { id: "chiudi", testo: "Chiudi la sessione…", comando: "chiudi-sessione", args: {}, icona: `${W}x.svg`, rossa: true },
+      ],
+      strisce: tab ? pallini(tab, strips()) : [], voci: [],
+    };
+  }
+
+  // The plain actions of a menu: bare icons two per row, name and key on hover (`fai(v)`: the click).
+  griglia(t, icone, fai, prefisso) {
+    const elenco = keys(), piattaforma = window()?.platform;
+    const cella = (v) => div().id(`${prefisso}${v.id}`).h(32).flex_1().flex().items_center().justify_center().rounded(6).bg(t.raised)
+      .tooltip([v.testo, tastoDi(elenco, v.comando, piattaforma)].filter(Boolean).join("  ·  "))
+      .when(v.attiva !== false, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(fai(v)))
+      .when(v.attiva === false, (el) => el.opacity(0.35))
+      .child(svg(v.icona).size(15).flex_none().text_color(v.rossa ? (t.ansi1 ?? t.foreground) : t.foreground));
+    const righe = [];
+    for (let i = 0; i < icone.length; i += 2) righe.push(h_flex().h(32).gap(4).children(icone.slice(i, i + 2).map(cella)));
+    return v_flex().gap(4).px(3).children(righe);
+  }
+
+  // The strips of a menu: a dot of its color for each other strip, a "+" for a new one.
+  puntini(t, strisce, fai, prefisso) {
+    return h_flex().id(`${prefisso}strisce`).h(30).px(8).gap(8).items_center()
+      .child(div().flex_none().text_size(11).text_color(t.dim).child("Sposta in"))
+      .children(strisce.map((s) => (s.colore
+        ? div().id(`${prefisso}${s.id}`).size(14).flex_none().rounded(7).bg(s.colore)
+        : div().id(`${prefisso}${s.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(5).bg(t.raised)
+          .child(svg("mods/workspace-chrome/plus.svg").size(11).flex_none().text_color(t.foreground)))
+        .cursor_pointer().tooltip(s.testo).on_click(fai(s))));
   }
 
   // ---- the sessions: kinds, workers, states (once per render)
@@ -629,88 +682,106 @@ export default class Spaces extends View {
     const { overlay, menuAgente: m } = props();
     const address = m.address;
     const rec = terminals().find((x) => x.address === address) ?? null;
-    const agente = agents().find((x) => x.address === address) ?? null;
-    const pane = m.pane ?? agente?.pane ?? null, tab = m.tab ?? agente?.tab ?? null;
     const remota = macchinaDi({ address });
-    const cartella = cartellaDi(rec);
-    const pinned = Boolean(agente?.pinned ?? rec?.labels?.["herdr.pinned"]);
     const chiudi = () => closeOverlay(overlay);
-    const voce = (id, testo, azione, { attiva = true, colore = t.foreground } = {}) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
-      .text_color(attiva ? colore : t.dim)
-      .when(attiva, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione))
+    const menu = this.menuDiAgente(m);
+    const famiglia = rec?.program ? nomeFamiglia(rec.program) : null;
+    const fai = (v) => (_e, cx) => {
+      if (v.comando === "copia") cx?.write_to_clipboard(v.args.testo);
+      chiudi();
+      if (v.comando === "apri") exec(window()?.platform === "macos" ? "open" : "xdg-open", [v.args.cartella]).catch(() => null);
+      else if (v.comando === "chiudi-sessione") openOverlay({ mod: "confirm", kind: "dialog", width: 380, height: 170, props: {
+        title: "Chiudere la sessione?",
+        detail: `Il terminale ${address} finisce, con l'agente che ci gira. Non si annulla.`,
+        command: { name: "terminal.kill", args: { terminal: address } },
+      } });
+      else if (v.comando !== "copia") run(v.comando, v.args);
+    };
+    const riga = (id, icona, testo, azione) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
+      .text_color(t.foreground).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione)
+      .child(svg(icona).size(13).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().child(testo));
-    const titolo = [rec?.program ? nomeFamiglia(rec.program) : null, `terminale ${codiceDi({ address })}`, remota].filter(Boolean).join(" · ");
-    return v_flex().id("menu-agente").w_full().p(5).bg(t.popover).text_size(12.8)
+    const linea = () => div().h(1).mx(4).my(4).bg(t.border);
+    // Writes a line in the agent's prompt and presses Enter (hc send).
+    const scrivi = (testo) => () => {
+      chiudi();
+      hc(["send", address, testo]).then((r) => {
+        if (r?.code !== 0) notify({ title: "Agents", body: `Comando non scritto: ${(r?.stderr || "hc send failed").trim().slice(0, 160)}`, level: "error" });
+      }).catch(() => null);
+    };
+    const titolo = [famiglia, `terminale ${codiceDi({ address })}`, remota].filter(Boolean).join(" · ");
+    return v_flex().id("menu-agente").w_full().p(5).bg(t.popover).text_size(12.5)
       .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(titolo))
-      .child(voce("agente-vai", "Vai al terminale", () => { chiudi(); run("pane.focus", pane ? { pane } : { terminal: address }); }))
-      .child(voce("agente-rinomina", "Rinomina", () => { chiudi(); run("tab.rename", { id: tab }); }, { attiva: Boolean(tab) }))
-      .child(voce("agente-copia", "Copia le ultime righe", (_e, cx) => {
-        // The popup stays open until the text is copied: closing it would stop this task.
-        cx.spawn(async (cx) => {
-          const r = await hc(["read", address, "--lines", String(RIGHE)]).catch((e) => ({ code: 1, stderr: String(e) }));
-          if (r?.code === 0) {
-            const testo = ultimeRighe(r.stdout, RIGHE);
-            cx.write_to_clipboard(testo);
-            notify({ title: "Agents", body: `Copiate ${testo ? testo.split("\n").length : 0} righe di ${codiceDi({ address })}`, level: "success", timeout: 3000 });
-          } else notify({ title: "Agents", body: `Righe non lette: ${(r?.stderr || "hc read failed").trim().slice(0, 160)}`, level: "error" });
-          chiudi();
-        });
-      }))
-      // A folder here opens in the system's file manager; another machine's folder isn't on this screen.
-      .child(voce("agente-cartella", "Apri la cartella", () => {
+      .child(this.griglia(t, menu.icone, fai, "agente-"))
+      .when(menu.strisce.length > 0, (el) => el.child(linea()).child(this.puntini(t, menu.strisce, fai, "agente-")))
+      .child(linea())
+      // The agent's own /copy where its family has one; elsewhere the last lines of its screen.
+      .child(CON_COPY.includes((famiglia ?? "").toLowerCase())
+        ? riga("agente-copia", "mods/spazi/icone/risposta.svg", "Copia l'ultima risposta", scrivi("/copy"))
+        : riga("agente-copia", "mods/spazi/icone/risposta.svg", "Copia le ultime righe", (_e, cx) => {
+          // The popup stays open until the text is copied: closing it would stop this task.
+          cx.spawn(async (cx) => {
+            const r = await hc(["read", address, "--lines", String(RIGHE)]).catch((e) => ({ code: 1, stderr: String(e) }));
+            if (r?.code === 0) {
+              const testo = ultimeRighe(r.stdout, RIGHE);
+              if (testo) cx.write_to_clipboard(testo);
+              else notify({ title: "Agents", body: "Il terminale non ha righe da copiare.", level: "warn" });
+            } else notify({ title: "Agents", body: `Righe non lette: ${(r?.stderr || "hc read failed").trim().slice(0, 160)}`, level: "error" });
+            chiudi();
+          });
+        }))
+      .children((m.comandi ?? []).map((c, i) => riga(`agente-comando-${i}`, "mods/terminals-bar/command.svg", c, scrivi(c))))
+      // The list is a text file of Mattia's: the row makes it, if it isn't there, and opens it.
+      .child(riga("agente-comandi", "mods/workspace-chrome/plus.svg", "Aggiungi un comando…", () => {
         chiudi();
-        exec(window()?.platform === "macos" ? "open" : "xdg-open", [cartella]).catch(() => null);
-      }, { attiva: Boolean(cartella) && !remota }))
-      // Pinned is the core's label: the shipped Agents list of the main layout keeps it on top.
-      .child(voce("agente-fissa", pinned ? "Togli da in cima" : "Fissa in cima", () => { chiudi(); run("terminal.pin", { terminal: address, pinned: !pinned }); }))
-      .when(Boolean(tab) && vociStriscia(tab, strips()).length > 0, (el) => el
-        .child(div().h(1).mx(4).my(4).bg(t.border))
-        .children(vociStriscia(tab, strips()).map((v) => voce(`agente-${v[0]}`, v[1], () => { chiudi(); run(v[2], v[3]); }))))
-      .child(div().h(1).mx(4).my(4).bg(t.border))
-      .child(voce("agente-chiudi", "Chiudi la sessione…", () => {
-        chiudi();
-        openOverlay({ mod: "confirm", kind: "dialog", width: 380, height: 170, props: {
-          title: "Chiudere la sessione?",
-          detail: `Il terminale ${address} finisce, con l'agente che ci gira. Non si annulla.`,
-          command: { name: "terminal.kill", args: { terminal: address } },
-        } });
-      }, { colore: t.blocked }));
+        const file = `${home()}/${FILE_COMANDI}`;
+        readTextFile(file).catch(() => null)
+          .then((testo) => (testo == null ? writeTextFile(file, TESTA_COMANDI, null).catch(() => null) : null))
+          .then(() => exec(window()?.platform === "macos" ? "open" : "xdg-open", [file])).catch(() => null);
+      }));
   }
 
   apriMenu(m) {
-    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(vociMenu(m, shared(ELENCO_SCHEDE), strips())), props: { menuSpazio: m } });
+    openOverlay({ mod: "spazi", kind: "popup", width: 236, height: altezzaMenu(menuDi(m, shared(ELENCO_SCHEDE), strips())), props: { menuSpazio: m } });
   }
 
-  // The menu popup (props.menuSpazio): a row that opens the picker, then the actions.
+  // The menu popup (props.menuSpazio): the plain actions as icons, the strips, then the rows.
   menuSpazio(t) {
     const { overlay, menuSpazio: m } = props();
     const chiudi = () => closeOverlay(overlay);
-    const voce = (id, testo, azione, colore = t.foreground) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6)
-      .text_color(colore).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(azione)
-      .child(div().flex_1().min_w(0).truncate().child(testo));
-    const picker = voce("menu-picker", "Icona e colore", () => {
+    const menu = menuDi(m, shared(ELENCO_SCHEDE), strips());
+    const fai = (v) => (_e, cx) => {
+      const { comando, args } = v;
+      if (comando === "copia") cx?.write_to_clipboard(args.testo);
       chiudi();
-      const { git: _git, cartella: _c, remota: _r, ...s } = m;
-      openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 244, props: { selettore: s } });
-    }).child(div().text_color(t.dim).child("\u203a"));
-    const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
-    const azioni = vociMenu(m, shared(ELENCO_SCHEDE), strips()).map((v, i) => v === "-" ? linea(i) : voce(`menu-${v[0]}`, v[1], (_e, cx) => {
-      const [, , comando, argomenti] = v;
-      if (comando === "copia") cx?.write_to_clipboard(argomenti.testo);
-      chiudi();
-      if (comando === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(argomenti.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: argomenti });
+      // A group opens its rows under it: the popup's height is set when it opens, so it opens again.
+      if (comando === "gruppo") this.apriMenu({ ...m, aperto: v.aperto ? null : v.id });
+      else if (comando === "picker") {
+        const { git: _git, cartella: _c, remota: _r, aperto: _a, ...s } = m;
+        openOverlay({ mod: "spazi", kind: "popup", width: 236, height: 244, props: { selettore: s } });
+      } else if (comando === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(args.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: args });
       else if (comando === "scheda") {
         // The pannelli mod opens the new tab in the active space.
-        run("space.select", { id: argomenti.space });
-        run(`pannelli.scheda-${argomenti.scheda}`);
-      } else if (comando === "apri") exec(window()?.platform === "macos" ? "open" : "xdg-open", [argomenti.cartella]).catch(() => null);
-      else if (comando !== "copia") run(comando, argomenti);
-    }, v[0] === "chiudi" ? (t.ansi1 ?? t.foreground) : t.foreground));
+        run("space.select", { id: args.space });
+        run(`pannelli.scheda-${args.scheda}`);
+      } else if (comando === "pannello") {
+        // The panels follow the active space's folder.
+        run("space.select", { id: args.space });
+        run(`pannelli.pannello-${args.pannello}`);
+      } else if (comando === "apri") exec(window()?.platform === "macos" ? "open" : "xdg-open", [args.cartella]).catch(() => null);
+      else if (comando !== "copia") run(comando, args);
+    };
+    const linea = (i) => div().id(`menu-linea-${i}`).h(1).mx(4).my(4).bg(t.border);
+    const riga = (v) => h_flex().id(`menu-${v.id}`).h(28).pl(v.figlio ? 29 : 8).pr(8).gap(8).items_center().rounded(6)
+      .text_color(v.figlio ? t.muted : t.foreground).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(fai(v))
+      .when(Boolean(v.icona), (el) => el.child(svg(v.icona).size(13).flex_none().text_color(t.muted)))
+      .child(div().flex_1().min_w(0).truncate().child(v.testo))
+      .when(Boolean(v.gruppo), (el) => el.child(svg(`mods/workspace-chrome/chevron-${v.aperto ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim)));
     return v_flex().id("menu-spazio").w_full().p(5).bg(t.popover).text_size(12.5)
       .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).truncate().child(`${m.tipo === "spazio" ? "Spazio" : "Terminale"} ${m.nome ?? ""}`.trim()))
-      .child(picker)
-      .child(div().h(1).mx(4).my(4).bg(t.border))
-      .children(azioni);
+      .child(this.griglia(t, menu.icone, fai, "menu-"))
+      .when(menu.strisce.length > 0, (el) => el.child(linea("s")).child(this.puntini(t, menu.strisce, fai, "menu-")))
+      .when(menu.voci.length > 0, (el) => el.child(linea("v")).children(menu.voci.map((v, i) => (v === "-" ? linea(i) : riga(v)))));
   }
 
   // The picker popup (props.selettore): icons and colors of a space or a tab.

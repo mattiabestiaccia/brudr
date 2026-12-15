@@ -131,35 +131,74 @@ export function vociStriscia(tab, strisce) {
   return [...sposta, ...(mia ? [["nascondi", "Nascondi dalla striscia", "strip.hide", { tab }]] : [])];
 }
 
-export function vociMenu(m, elenco = [], strisce = null) {
-  if (m?.tipo === "scheda") {
-    const sposta = vociStriscia(m.id, strisce), nascondi = [];
-    return [
-    ["rinomina", "Rinomina", "tab.rename", { id: m.id }],
-    ["nuova", "Nuova scheda", "tab.new", { space: m.space }],
-    ...(sposta.length || nascondi.length ? ["-", ...sposta, ...nascondi] : []),
-    "-",
-    ["chiudi", "Chiudi la scheda", "tab.close", { id: m.id }],
-    ];
-  }
-  const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
-  return [
-    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],
-    ...(m?.remota ? [] : agenti).map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
-    "-",
-    ["rinomina", "Rinomina", "space.rename", { id: m?.id }],
-    ...(m?.cartella ? [["copia", "Copia il percorso", "copia", { testo: m.cartella }]] : []),
-    ...(m?.cartella && !m.remota ? [["apri", "Apri la cartella", "apri", { cartella: m.cartella }]] : []),
-    ...(m?.git ? [
-      ["worktree-nuovo", "Nuovo worktree", "worktree", { space: m.id, action: "new" }],
-      ["worktree-apri", "Apri worktree", "worktree", { space: m.id, action: "open" }],
-    ] : []),
-    ...(m?.git === "linked" ? [["worktree-togli", "Rimuovi worktree", "worktree", { space: m.id, action: "remove" }]] : []),
-    "-",
-    ["chiudi", "Chiudi lo spazio", "space.close", { id: m?.id }],
-  ];
+// The key bound to an action (`tab.rename`), written as the app's palette key is ("Ctrl+Shift+W"),
+// or null. A mod can't import another mod's files: the same lines are in pannelli/piede.js.
+export function tastoDi(elenco, azione, piattaforma) {
+  const mac = piattaforma === "macos";
+  const mod = { cmd: mac ? "⌘" : "Ctrl+", ctrl: mac ? "⌃" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+", option: mac ? "⌥" : "Alt+" };
+  const b = (elenco ?? []).find((k) => k.section === "global" && k.action === azione);
+  if (!b) return null;
+  const parts = b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b.keys.split("-");
+  return parts.map((x) => mod[x.toLowerCase()] ?? (x.length === 1 ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1))).join("");
 }
 
-// The menu popup's height: padding, title, the picker's row and its line, then 28 px per action
-// and 9 per line, with room to spare (a clipped last row hid "Chiudi" on 13 December 2026).
-export const altezzaMenu = (voci) => 10 + 24 + 28 + 9 + voci.reduce((h, v) => h + (v === "-" ? 9 : 28), 0) + 24;
+const W = "mods/workspace-chrome/", QUI = "mods/spazi/icone/";
+const voce = (id, testo, comando, args, icona, altro = {}) => ({ id, testo, comando, args, icona, ...altro });
+
+// The strips a tab can go to, as the menu's dots: each other strip with its color, then a new one.
+// Empty when the layout has no strips.
+export function pallini(tab, strisce) {
+  return vociStriscia(tab, strisce).filter((v) => v[0] !== "nascondi")
+    .map((v) => voce(v[0], v[1], v[2], v[3], null, { colore: (strisce?.strips ?? []).find((s) => s.id === v[3].id)?.color ?? null }));
+}
+
+// A menu of the sidebar (Mattia, 15 December 2026, M121): `icone` are the plain actions, drawn as
+// bare icons two per row with name and key on hover; `strisce` the dots that move a tab to a strip;
+// `voci` the rows below ("-": a line). A row with `gruppo` opens its children under it
+// (`m.aperto` names the open one). m: { tipo: "spazio" | "scheda", id, space?, git?, cartella?,
+// remota?, aperto? }; elenco: the new-tab choices the pannelli mod publishes.
+export function menuDi(m, elenco = [], strisce = null) {
+  const aspetto = voce("picker", "Icona e colore", "picker", {}, `${QUI}tavolozza.svg`);
+  if (m?.tipo === "scheda") {
+    const nascosta = !vociStriscia(m.id, strisce).some((v) => v[0] === "nascondi");
+    return {
+      icone: [
+        voce("rinomina", "Rinomina", "tab.rename", { id: m.id }, `${W}square-pen.svg`), aspetto,
+        ...(nascosta ? [] : [voce("nascondi", "Nascondi dalla striscia", "strip.hide", { tab: m.id }, `${QUI}occhio-no.svg`)]),
+        voce("chiudi", "Chiudi la scheda", "tab.close", { id: m.id }, `${W}x.svg`, { rossa: true }),
+      ],
+      strisce: pallini(m.id, strisce), voci: [],
+    };
+  }
+  const agenti = m?.remota ? [] : (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
+  const qui = Boolean(m?.cartella) && !m.remota;
+  const gruppo = (id, testo, icona, figli) => (figli.length
+    ? [voce(id, testo, "gruppo", {}, icona, { gruppo: true, aperto: m?.aperto === id }), ...(m?.aperto === id ? figli.map((f) => ({ ...f, figlio: true })) : [])] : []);
+  return {
+    icone: [
+      voce("rinomina", "Rinomina", "space.rename", { id: m?.id }, `${W}square-pen.svg`), aspetto,
+      ...(m?.cartella ? [voce("copia", "Copia il percorso", "copia", { testo: m.cartella }, `${W}files.svg`)] : []),
+      ...(qui ? [voce("apri", "Apri la cartella", "apri", { cartella: m.cartella }, `${W}folder.svg`)] : []),
+      voce("chiudi", "Chiudi lo spazio", "space.close", { id: m?.id }, `${W}x.svg`, { rossa: true }),
+    ],
+    strisce: [],
+    voci: [
+      voce("terminale", "Nuovo terminale", "tab.new", { space: m?.id }, `${W}terminal.svg`),
+      ...gruppo("agenti", "Nuovo agente", `${QUI}famiglia-agente.svg`, agenti.map((x) => voce(`agente-${x.id}`, x.nome, "scheda", { space: m?.id, scheda: x.id }, null))),
+      ...gruppo("worktree", "Worktree", `${W}git-branch.svg`, m?.git ? [
+        voce("worktree-nuovo", "Nuovo worktree", "worktree", { space: m.id, action: "new" }, null),
+        voce("worktree-apri", "Apri worktree", "worktree", { space: m.id, action: "open" }, null),
+        ...(m.git === "linked" ? [voce("worktree-togli", "Rimuovi worktree", "worktree", { space: m.id, action: "remove" }, null)] : []),
+      ] : []),
+      ...(qui ? ["-",
+        voce("superfile", "Apri in Superfile", "pannello", { space: m.id, pannello: "files" }, `${W}files.svg`),
+        voce("neovim", "Apri in Neovim", "pannello", { space: m.id, pannello: "neovim" }, `${W}file-text.svg`),
+      ] : []),
+    ],
+  };
+}
+
+// The height of the popup that draws a menuDi: title, icon rows (two a row), dots, rows.
+export const altezzaMenu = (menu, righe = 0) => 10 + 24 + Math.ceil(menu.icone.length / 2) * 36
+  + (menu.strisce.length ? 9 + 30 : 0)
+  + (menu.voci.length + righe ? 9 : 0) + menu.voci.reduce((h, v) => h + (v === "-" ? 9 : 28), 0) + 28 * righe + 8;
