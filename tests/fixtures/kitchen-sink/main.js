@@ -105,7 +105,7 @@ import {
   pickFiles,
   playSound,
   run,
-  machines,
+  machines, strips,
   spaces,
   agents,
   panes,
@@ -437,6 +437,7 @@ export default class KitchenSink extends View {
     playSound("done");
     run("space.next");
     void machines();
+    void strips();
     void spaces();
     void agents();
     void panes();
