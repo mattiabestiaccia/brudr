@@ -37,7 +37,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task"), opt("mod"), opt("props"), opt("focus")],
         "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). It is shown at once; focus false adds it last in its space and keeps the shown space and the target space's selected tab. With no space open, a person's new tab starts a space (as space.new)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
-    cmd("strip.new", &[], "Personal brudr: open a new, empty strip of the scrolling layout."),
+    cmd("strip.new", &[opt("tab")], "Personal brudr: open a new, empty strip of the scrolling layout; with a tab, a new strip holding that tab, and the shown strip stays. A strip left with no tab is gone once another is shown."),
     cmd("strip.select", &[req("id")], "Personal brudr: show a strip of the scrolling layout."),
     cmd("strip.close", &[opt("id")], "Personal brudr: close a strip (the shown one if no id); its tabs are hidden and their terminals keep running."),
     cmd("strip.move", &[opt("tab"), req("id")], "Personal brudr: move a tab (the active one if none) to the end of a strip, from another strip or from hiding; the shown strip stays."),

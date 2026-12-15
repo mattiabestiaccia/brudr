@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MACCHINE, riconosci, aspetto, distroDi } from "./mods/spazi/macchine.js";
 import {
-  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti,
+  ICONE, COLORI, percorsoIcona, iconaSpazio, capofila, nomeScheda, aspettoScheda, conIcona, conScelta, soloPresenti, vociMenu,
 } from "./mods/spazi/scelte.js";
 import { sha256, MOTIVO } from "./mods/spazi/tipi.js";
 
@@ -558,15 +558,10 @@ test("spazi: choices of spaces and tabs that are gone are dropped; another machi
   assert.deepEqual(finto.condivisi.get("spazi.schede"), { b: { icona: "fulmine" } });
 });
 
-test("spazi: the header's arrow narrows the sidebar; on the rail only icons, names in tooltips", async () => {
+test("spazi: on the rail only icons, names in tooltips (the arrow that narrows is in the foot, mod pannelli)", async () => {
   const finto = conSchede();
-  let { albero } = await avvia(finto);
-  assert.equal(chiamata(cerca(albero, "sidebar-stringi"), "tooltip")[0], "Stringi la barra");
-  cerca(albero, "sidebar-stringi").click();
-  assert.deepEqual(finto.comandi.at(-1), ["layout.resize", { id: "sidebar", px: 44 }]);
   finto.sidebar = 44;
-  ({ albero } = await avvia(finto));
-  assert.equal(chiamata(cerca(albero, "sidebar-stringi"), "tooltip")[0], "Allarga la barra");
+  const { albero } = await avvia(finto);
   for (const id of ["space-s1", "scheda-a", "scheda-b"]) {
     const e = cerca(albero, id);
     assert.deepEqual(testi(e).filter((x) => x.length > 1), [], `${id}: no names on the rail`);
@@ -910,22 +905,24 @@ test("spazi: a machine that can't say its home gets no folder, so brudr chooses 
   assert.deepEqual(finto.comandi.filter(([n]) => n === "space.new").length, 1, "one space, not one per try");
 });
 
-test("spazi: under strips a click hides a shown tab, shows a hidden one, and the list of strips is on top", async () => {
-  // Tab a is in the strip on screen, tab b is hidden; a second strip is empty.
-  const finto = conSchede({ strisce: { current: "k1", strips: [
+test("spazi: under strips a click hides a shown tab and shows a hidden one; a strip is born from a tab's menu", async () => {
+  // Tab a is in the strip on screen, tab b is hidden.
+  const strisce = { current: "k1", strips: [
     { id: "k1", name: "Strip 1", color: "#4fc3f7", current: true, tabs: ["a"] },
     { id: "k2", name: "Strip 2", color: "#ffb74d", current: false, tabs: [] },
-  ] } });
+  ] };
+  const finto = conSchede({ strisce });
   const { albero } = await avvia(finto);
   const tutti = ids(albero);
-  assert.deepEqual(tutti.filter((i) => i.startsWith("striscia-")), ["striscia-nuova", "striscia-k1", "striscia-k2"]);
+  assert.equal(tutti.filter((i) => i.startsWith("striscia-")).length, 0, "no list of strips: the rows' colors say them");
+  assert.ok(!tutti.includes("space-new") && tutti.includes("spazio-nuovo-s1") && !tutti.includes("sidebar-stringi"));
   assert.ok(tutti.includes("scheda-vai-a") && !tutti.includes("scheda-vai-b"), "only a tab in a strip has the arrow to its column");
   cerca(albero, "scheda-a").click();
   assert.deepEqual(finto.comandi.at(-1), ["strip.hide", { tab: "a" }]);
   cerca(albero, "scheda-b").click();
   assert.deepEqual(finto.comandi.at(-1), ["tab.select", { id: "b" }]);
-  cerca(albero, "striscia-k2").click();
-  assert.deepEqual(finto.comandi.at(-1), ["strip.select", { id: "k2" }]);
-  cerca(albero, "striscia-nuova").click();
-  assert.deepEqual(finto.comandi.at(-1), ["strip.new", {}]);
+  // The menu of a tab: to the other strip, to a new one, out of its own.
+  const voci = vociMenu({ tipo: "scheda", id: "a", space: "s1" }, [], strisce).filter((v) => v !== "-").map((v) => [v[0], v[2], v[3]]);
+  assert.deepEqual(voci.slice(2, 5), [["striscia-k2", "strip.move", { tab: "a", id: "k2" }], ["striscia-nuova", "strip.new", { tab: "a" }],
+    ["nascondi", "strip.hide", { tab: "a" }]]);
 });

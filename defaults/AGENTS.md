@@ -816,7 +816,7 @@ The main ones:
   skip settled tabs).
 - Personal brudr, under a scrolling layout (a tab block with `columns`): every
   tab is a column of a strip. A tab is in one strip, or in none (hidden: its
-  terminals keep running). `strip.new` opens an empty strip, `strip.select {id}`
+  terminals keep running). `strip.new {tab?}` opens an empty strip (with a tab: a strip holding it), `strip.select {id}`
   shows one, `strip.close {id?}` closes one and hides its tabs,
   `strip.hide {tab?}` takes a tab out of its strip, `strip.move {tab?, id}`
   moves it to another. Focusing a tab

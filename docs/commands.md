@@ -84,9 +84,11 @@ Close a tab and end its terminals.
 
 ## `strip.new`
 
-Personal brudr: open a new, empty strip of the scrolling layout.
+Personal brudr: open a new, empty strip of the scrolling layout; with a tab, a new strip holding that tab, and the shown strip stays. A strip left with no tab is gone once another is shown.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `tab` | no |
 
 ## `strip.select`
 

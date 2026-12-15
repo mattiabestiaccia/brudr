@@ -156,6 +156,16 @@ impl State {
     /// leave, a new tab joins the strip on screen, and the strip on screen is
     /// the focused tab's (a hidden one comes back into it).
     fn arrange(&mut self, live: &[&str], active: Option<&str>) {
+        self.place_all(live, active);
+        // A strip left with no tab is gone, unless it is the one on screen.
+        let empty: Vec<String> = self.list.iter().filter(|id| **id != self.current && self.strips.get(*id).is_none_or(|s| s.order.is_empty())).cloned().collect();
+        for id in &empty {
+            self.strips.remove(id);
+            self.list.retain(|s| s != id);
+        }
+    }
+
+    fn place_all(&mut self, live: &[&str], active: Option<&str>) {
         self.ensure();
         let gone: Vec<String> = self.seen.iter().filter(|id| !live.contains(&id.as_str())).cloned().collect();
         for id in &gone {
@@ -459,8 +469,22 @@ impl AppWindow {
         let shown = |this: &Self, id: &String| this.model.tab(id).is_some_and(|t| t.settled.is_none());
         let focus = match name {
             "strip.new" => {
-                self.columns.borrow_mut().add(active);
-                return Ok(());
+                // With a tab: the strip is born holding it, and the view stays where it is.
+                let Some(tab) = args.get("tab").and_then(Value::as_str).map(str::to_owned) else {
+                    self.columns.borrow_mut().add(active);
+                    return Ok(());
+                };
+                if self.model.tab(&tab).is_none() {
+                    return Err(format!("no tab {tab:?}"));
+                }
+                let mut state = self.columns.borrow_mut();
+                let id = state.make();
+                let beside = state.move_to(&tab, &id).unwrap_or_default();
+                if active.as_deref() != Some(tab.as_str()) {
+                    return Ok(());
+                }
+                state.leave_out(active);
+                beside
             }
             "strip.select" => {
                 let id = id.ok_or("strip.select needs id")?;
@@ -790,8 +814,8 @@ mod tests {
         let first = back.current().to_owned();
         assert_ne!(first, second);
         assert_eq!(tabs(&back, &first), ids(&["a", "mac"]));
-        // The last strip can't be closed; closing the other hides nothing here.
-        assert!(back.close(&second, None).is_some());
+        // The empty strip is gone, and the last strip can't be closed.
+        assert!(back.close(&second, None).is_none());
         assert!(back.close(&first, None).is_none());
     }
 

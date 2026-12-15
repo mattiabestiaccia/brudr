@@ -125,6 +125,7 @@ export function vociMenu(m, elenco = [], strisce = null) {
     const tutte = strisce?.strips ?? [];
     const mia = tutte.find((s) => s.tabs.includes(m.id));
     const sposta = tutte.filter((s) => s !== mia).map((s) => [`striscia-${s.id}`, `Sposta in ${s.name}`, "strip.move", { tab: m.id, id: s.id }]);
+    if (tutte.length) sposta.push(["striscia-nuova", "Sposta in una striscia nuova", "strip.new", { tab: m.id }]);
     const nascondi = mia ? [["nascondi", "Nascondi dalla striscia", "strip.hide", { tab: m.id }]] : [];
     return [
     ["rinomina", "Rinomina", "tab.rename", { id: m.id }],

@@ -884,7 +884,7 @@ class ModPannelli(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_piede_laterale(self):
-        """props.piede: the machine's icon and the one panels' button at the foot of brudr-verticale-2's
+        """props.piede: the one panels' button and the arrow that narrows the sidebar at the foot of brudr-verticale-2's
         sidebar; its menu (props.menu); the panels' column moved to the bottom and back in the layout
         file; the dropdown (a window overlay, props.tendina its title bar); the keeper mends
         brudr-verticale-2.json."""
@@ -893,9 +893,9 @@ class ModPannelli(unittest.TestCase):
         largo, binario = s["largo"], s["binario"]
         for k, x in (("largo", largo), ("binario", binario)):
             self.assertEqual((x["radice"], x["restringibili"]), ("h_flex", []), k)
-            self.assertEqual(x["immagini"], ["mods/spazi/loghi/omarchy.png", "mods/pannelli/pannelli.svg"],
-                             f"{k}: the machine's logo as Spaces shows it, then the panels' button")
-            self.assertEqual(x["testi"][:6], ["Macchina", "portatile", "Percorso", "/progetto", "Ramo", "main"], "the machine's card")
+            freccia = "mods/workspace-chrome/chevron-%s.svg" % ("left" if k == "largo" else "right")
+            self.assertEqual(x["immagini"], ["mods/pannelli/pannelli.svg", freccia],
+                             f"{k}: the panels' button, then the arrow that narrows the sidebar (no machine's icon, M121)")
             self.assertEqual(x["suggerimenti"]["piede-pannelli"], "Pannelli, impostazioni e comandi")
             self.assertFalse(any(i.startswith("pannello-") or i.startswith("tab-") for i in x["ids"]), f"{k}: no row of panel icons, no tabs")
         self.assertEqual((largo["lato"], binario["lato"]), (28, 20), "smaller on the rail")

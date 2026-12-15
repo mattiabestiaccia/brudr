@@ -53,15 +53,6 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
-}
-
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
 function place(s, ps) {
@@ -979,6 +970,12 @@ export default class Spaces extends View {
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           // Folded, the most urgent of its sessions' states (M86-S42).
           .when(Boolean(dot), (el) => el.child(dot))
+          // The space's "+": a new terminal in it.
+          .child(div().id(`spazio-nuovo-${w.id}`).flex_none().px(4).rounded(4).text_size(11).text_color(t.dim)
+            .hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Nuovo terminale in questo spazio")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation(); run("tab.new", { space: w.id }); })
+            .child("+"))
           .when(schede.length > 0, (el) => el.child(div().id(`spazio-piega-${w.id}`).flex_none().px(2).rounded(4)
             .text_color(t.dim).hover((x) => x.text_color(t.foreground))
             .tooltip(piegato ? "Mostra le schede" : "Nascondi le schede")
@@ -1077,38 +1074,6 @@ export default class Spaces extends View {
     return vai;
   }
 
-  // The strips' own list, above the spaces: a row for each with its color and how many tabs
-  // it holds. A click shows it, a right click closes it (its tabs are hidden), "+" opens a new one.
-  righeStrisce(t, collapsed) {
-    const tutte = this.strisce?.strips ?? [];
-    if (!tutte.length) return [];
-    if (collapsed) {
-      return [v_flex().id("strisce").flex_none().py(4).gap(4).items_center()
-        .children(tutte.map((s) => div().id(`striscia-${s.id}`).size(s.current ? 10 : 8).rounded(5).flex_none().bg(s.color)
-          .opacity(s.current ? 1 : 0.55).cursor_pointer().tooltip(`${s.name} (${s.tabs.length})`)
-          .on_click(() => run("strip.select", { id: s.id }))
-          .on_mouse_down("right", () => run("strip.close", { id: s.id }))))];
-    }
-    const nuova = div().id("striscia-nuova").size(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Nuova striscia")
-      .on_click(() => run("strip.new")).child(svg("mods/workspace-chrome/plus.svg").size(14).flex_none());
-    return [
-      h_flex().id("strisce-testa").h(31).flex_none().pl(16).pr(32).gap(2).items_center().text_size(11.5).text_color(t.dim)
-        .child(div().flex_1().child("Strips")).child(nuova),
-      v_flex().id("strisce").flex_none().px(8).pb(6)
-        .children(tutte.map((s) => h_flex().id(`striscia-${s.id}`).h(26).flex_none().pl(10).pr(10).gap(8).items_center().rounded(7)
-          .text_size(12.5).text_color(s.current ? t.foreground : t.muted)
-          .when(s.current, (el) => el.bg(t.raised))
-          .cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
-          .tooltip(s.current ? "Clic destro: chiudi la striscia" : "Clic: mostra. Clic destro: chiudi")
-          .on_click(() => run("strip.select", { id: s.id }))
-          .on_mouse_down("right", () => run("strip.close", { id: s.id }))
-          .child(div().size(8).rounded(4).flex_none().bg(s.color))
-          .child(div().flex_1().min_w(0).truncate().child(s.name))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(String(s.tabs.length))))),
-    ];
-  }
-
   // Shows a tab: its space first when another one shows.
   mostra(w, c) {
     if (!w.active) run("space.select", { id: w.id });
@@ -1182,22 +1147,13 @@ export default class Spaces extends View {
       this.ordinePubblicato = ordine;
       setAgentOrder(this.ordine);
     }
-    // The arrow narrows the sidebar to its rail and widens it back.
-    const stringi = div().id("sidebar-stringi").size(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(collapsed ? "Allarga la barra" : "Stringi la barra")
-      .on_click(toggleSidebar)
-      .child(svg(`mods/workspace-chrome/chevron-${collapsed ? "right" : "left"}.svg`).size(14).flex_none());
-    const nuovo = div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("New space").on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14).flex_none());
+    // Only the machines' boxes, gathered at the bottom (the arrow that narrows the sidebar is
+    // in the foot, mod pannelli). No header, no list of strips (the rows' colors say them), no "+" of its own:
+    // each box has the "+" that adds what it holds (M121, 15 December 2026).
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(collapsed
-        ? v_flex().id("spazi-testa").flex_none().py(4).gap(2).items_center().text_color(t.dim).child(stringi).child(nuovo)
-        : h_flex().id("spazi-testa").h(31).pl(16).pr(6).gap(2).items_center().text_size(11.5).text_color(t.dim)
-          .child(div().flex_1().child("Spaces")).child(nuovo).child(stringi))
-      .children(this.righeStrisce(t, collapsed))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pt(6).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+        .child(div().id("spazi-vuoto").flex_1().min_h(0))
         .children(elenco));
   }
 }

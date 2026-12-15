@@ -899,23 +899,28 @@ export default class Pannelli extends View {
     const segno = m.logo ? image(m.logo).w(14).h(14).flex_none() : svg(m.icona).size(14).flex_none();
     const cella = (id) => div().id(id).relative().size(lato).flex_none().flex().items_center().justify_center().rounded(binario ? 5 : 7)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground));
-    const macchina = HoverCard.new("piede-dove").anchor("bottom_left").open_delay(250).close_delay(300)
-      .trigger(cella("piede-macchina").text_color(m.colore ?? t.muted).child(segno))
-      .content(scheda()
-        .child(riga("dove-macchina", "Macchina", m.nome ?? "Questo computer"))
-        .child(riga("dove-percorso", "Percorso", breve(qui.percorso, home()) ?? "—"))
-        .child(riga("dove-ramo", "Ramo", qui.ramo ?? "—")));
     const pannelli = cella("piede-pannelli").text_color(t.muted).tooltip("Pannelli, impostazioni e comandi")
       .on_click(() => openOverlay({ mod: "pannelli", kind: "popup", width: 260, height: 440, props: { menu: true } }))
       .child(svg(ICONA_PANNELLI).size(14).flex_none())
       .when(d.daVedere.length > 0, (el) => el.child(div().absolute().top(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded(3).bg(t.ansi5)))
       .when(pronto, (el) => el.child(div().absolute().bottom(binario ? 1 : 4).right(binario ? 1 : 4).size(6).rounded_full().bg(t.accent)));
+    // The arrow that narrows the sidebar to its rail and widens it back (it was in the header
+    // of Spaces until 15 December 2026, M121). The rail goes by the sidebar's width.
+    const stringi = cella("sidebar-stringi").text_color(t.muted).tooltip(binario ? "Allarga la barra" : "Stringi la barra")
+      .on_click(() => {
+        if (!binario) setShared("sidebar.width", d.larghezza);
+        setShared("sidebar.collapsed", !binario);
+        run("layout.resize", { id: SIDEBAR, px: binario ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
+      })
+      .child(svg(`mods/workspace-chrome/chevron-${binario ? "right" : "left"}.svg`).size(14).flex_none());
+    // The machine's icon is gone from the foot (M121): Spaces shows the machines.
     return h_flex().id("piede").size_full().min_w(0).bg(t.chrome).border_t(1).border_color(t.border).items_center()
       .when(binario, (el) => el.px(1).gap(1).justify_center())
       .when(!binario, (el) => el.px(8).gap(4))
-      .child(macchina)
       .child(pannelli)
-      .when(Boolean(msg), (el) => el.child(div().id("pannelli-errore").flex_none().px(4).text_size(13).font_semibold().text_color(t.blocked).tooltip(msg).child("!")));
+      .when(Boolean(msg), (el) => el.child(div().id("pannelli-errore").flex_none().px(4).text_size(13).font_semibold().text_color(t.blocked).tooltip(msg).child("!")))
+      .when(!binario, (el) => el.child(div().flex_1()))
+      .child(stringi);
   }
 
   // The panels' menu (props.menu, a popup opened by the foot's button): the eight panels with their
