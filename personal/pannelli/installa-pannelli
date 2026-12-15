@@ -112,6 +112,18 @@ if not isinstance(data, dict):
 def comando(azione):
     return azione.get("command") if isinstance(azione, dict) else azione
 aggiunti = False
+# One key for the column's arrangement (Mattia, 15 December 2026): the key of the old variant
+# toggle goes to pannelli.disposizione, the old side toggle's key is freed.
+for tutti in data.values():
+    if not isinstance(tutti, dict):
+        continue
+    for tasto in list(tutti):
+        if comando(tutti[tasto]) == "pannelli.variante":
+            tutti[tasto] = "pannelli.disposizione"
+            aggiunti = True
+        elif comando(tutti[tasto]) == "pannelli.posizione":
+            del tutti[tasto]
+            aggiunti = True
 for sezione, tasti in fonte.items():
     for tasto, azione in tasti.items():
         if not str(comando(azione)).startswith("pannelli."):

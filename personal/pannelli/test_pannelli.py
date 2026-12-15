@@ -1133,7 +1133,8 @@ class ModPannelli(unittest.TestCase):
         os.makedirs(casa)
         os.makedirs(app)
         propri = {
-            "global": {"ctrl-alt-shift-p": "app.palette", "ctrl-shift-t": "tab.new", "ctrl-x": "space.new"},
+            "global": {"ctrl-alt-shift-p": "app.palette", "ctrl-shift-t": "tab.new", "ctrl-x": "space.new",
+                       "ctrl-alt-shift-v": "pannelli.variante", "ctrl-alt-shift-o": "pannelli.posizione"},
             "terminal": {"ctrl-shift-c": "terminal.copy"},
         }
         keys = os.path.join(app, "keys.json")
@@ -1145,6 +1146,8 @@ class ModPannelli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         dopo = json.load(open(keys, encoding="utf-8"))
         self.assertEqual(dopo["global"]["ctrl-alt-c"], "pannelli.scheda-terminale")
+        self.assertEqual(dopo["global"]["ctrl-alt-shift-v"], "pannelli.disposizione", "the old variant toggle's key is the one arrangement key")
+        self.assertNotIn("ctrl-alt-shift-o", dopo["global"], "the old side toggle's key is freed")
         self.assertEqual(dopo["global"]["ctrl-alt-shift-p"], "app.palette", "a combination already bound keeps its action")
         self.assertEqual(dopo["global"]["ctrl-shift-t"], "tab.new", "a combination already bound keeps its action")
         self.assertEqual(dopo["global"]["ctrl-x"], "space.new")
