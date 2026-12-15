@@ -460,7 +460,8 @@ class Layout(unittest.TestCase):
         return (r, *out)
 
     def test_layout_scorrimento(self):
-        """brudr-scorrimento is brudr-verticale-2 with "columns" on its tab block and its own title;
+        """brudr-scorrimento is brudr-verticale-2 with "columns" on its tab block, the linguetta as
+        its panes' header and its own title;
         the four-file call still writes brudr-verticale-2 without it."""
         r, _, _, v2 = self.crea2(json.load(open(TRASPARENTE)))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -479,6 +480,10 @@ class Layout(unittest.TestCase):
         schede = [n for n in blocchi(con) if (n.get("content") or {}).get("tab")]
         self.assertEqual(len(schede), 1)
         self.assertEqual(schede[0]["content"].pop("columns"), {"width": 0.5})
+        self.assertEqual(schede[0]["content"]["pane"].pop("header"),
+                         {"content": {"mod": "linguetta"}, "height": 22, "width": 120, "position": "bottom", "reveal": "over"})
+        [t] = [n for n in blocchi(senza) if (n.get("content") or {}).get("tab")]
+        t["content"]["pane"].pop("header")
         self.assertEqual(con.pop("title"), "brudr scorrimento")
         senza.pop("title")
         self.assertEqual(con, senza, "nothing else changes")

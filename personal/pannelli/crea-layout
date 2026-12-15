@@ -42,8 +42,8 @@ machine's icon and the one button of the panels, whose menu has the panels, sett
 search. The panels' column stays where brudr-pannelli has it (on the right); the mod moves it to the
 bottom in the layout file when asked. Pane headers at the bottom, as in brudr-verticale.
 
-brudr-scorrimento ("brudr scorrimento", M110-S14, 14 December 2026) is brudr-verticale-2 with one
-change: its tab block has "columns" (COLONNE), so brudr draws the tab's top-level panes as columns
+brudr-scorrimento ("brudr scorrimento", M110-S14, 14 December 2026) is brudr-verticale-2 with two
+changes: its panes' header is the mod linguetta's tab (LINGUETTA), and its tab block has "columns" (COLONNE), so brudr draws the tab's top-level panes as columns
 half the area wide in a strip that scrolls sideways, instead of tiling them. Switching between the
 two layouts (layout.switch) is switching between tiling and scrolling: the tabs stay as they are.
 """
@@ -56,6 +56,9 @@ TITOLO = "brudr pannelli"
 TITOLO_SCORRIMENTO = "brudr scorrimento"
 # A column is half the tab area: two fill it, one alone sits in the middle.
 COLONNE = {"width": 0.5}
+# Its pane header (M121-S54, 15 December 2026): no bar, the mod linguetta's small tab over the
+# pane's bottom edge, which takes no room from the terminal.
+LINGUETTA = {"content": {"mod": "linguetta"}, "height": 22, "width": 120, "position": "bottom", "reveal": "over"}
 # A cap nobody reaches: the panel is 368 px until Revisioni widens it by weight, and then it takes
 # 3/4 of the row up to the window's edge, however wide the window.
 PANNELLO_MAX = 4000
@@ -212,6 +215,7 @@ def scorrimento(v2):
     if len(schede) != 1:
         raise ValueError("the source must have exactly one tab block")
     schede[0]["content"]["columns"] = dict(COLONNE)
+    schede[0]["content"]["pane"]["header"] = copy.deepcopy(LINGUETTA)
     d["title"] = TITOLO_SCORRIMENTO
     return d
 

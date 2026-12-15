@@ -1595,6 +1595,14 @@ impl AppWindow {
                     terms.push((format!("{}{SWAP}", n.id), a.clone()));
                 }
             }
+            // Personal brudr: the other columns of the strip show their panes' headers too.
+            if let Some((name, props)) = &header {
+                for t in self.strip_tabs().into_iter().filter(|t| t.id != c.id) {
+                    for n in t.shown().visible_blocks().into_iter().filter(|n| n.is_pane()) {
+                        mods.push(pane_header_mod(n, name, props));
+                    }
+                }
+            }
         }
         for o in &self.overlays {
             if let Some(c) = self.copies.get(&o.slot) {
@@ -5352,7 +5360,7 @@ impl AppWindow {
                     }
                 },
             ).absolute().inset_0());
-            if !h.bottom() && !h.hover() {
+            if !h.bottom() && !h.floats() {
                 // Only the prepaint order changes: the body sizes its terminal
                 // before the header needs the background for that frame.
                 let image = matches!(f.background, Some(Paint::Image { .. }));
@@ -5366,6 +5374,12 @@ impl AppWindow {
             let head = head.absolute().left_0().right_0().opacity(0.).group_hover(group, |s| s.opacity(1.));
             let head = if h.bottom() { head.bottom_0() } else { head.top_0() };
             return finish(el.child(body).child(head));
+        }
+        if h.over() {
+            // The row has no listeners, so no hitbox: beside the header the terminal takes the clicks.
+            let row = div().absolute().left_0().right_0().flex().justify_center()
+                .child(div().flex_none().w(settings::z(h.width.unwrap_or(120.))).child(head));
+            return finish(el.child(body).child(if h.bottom() { row.bottom_0() } else { row.top_0() }));
         }
         finish(if h.bottom() { el.child(body).child(head) } else { el.child(head).child(body) })
     }
@@ -5454,7 +5468,7 @@ impl AppWindow {
                 }
             }
         };
-        let row = frame.and_then(|f| f.style.header.as_ref()).filter(|h| !h.bottom() && !h.hover()).map(pane_size::header_height);
+        let row = frame.and_then(|f| f.style.header.as_ref()).filter(|h| !h.bottom() && !h.floats()).map(pane_size::header_height);
         let el = el.children(self.render_floats(n, cx)).children(self.pane_grip(&n.id, row, cx));
         match own_cover {
             Some(cover) => cover.wrap(el),

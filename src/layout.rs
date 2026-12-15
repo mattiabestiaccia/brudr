@@ -312,9 +312,13 @@ pub enum HeaderContent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Header {
     pub content: HeaderContent,
-    /// `always` (default) or `hover`.
+    /// `always` (default), `hover`, or `over`: always shown over the pane's edge, `width` px
+    /// wide and centered, taking no room from the terminal (personal brudr).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<String>,
+    /// Width in px of an `over` header (default 120).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
     /// Height in px (default 30).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f32>,
@@ -329,6 +333,15 @@ pub struct Header {
 impl Header {
     pub fn hover(&self) -> bool {
         self.reveal.as_deref() == Some("hover")
+    }
+
+    pub fn over(&self) -> bool {
+        self.reveal.as_deref() == Some("over")
+    }
+
+    /// Drawn over the pane instead of beside its terminal.
+    pub fn floats(&self) -> bool {
+        self.hover() || self.over()
     }
 
     pub fn bottom(&self) -> bool {
