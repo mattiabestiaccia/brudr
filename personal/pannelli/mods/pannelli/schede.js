@@ -5,7 +5,7 @@
 //
 // A choice opens one terminal, plain as Herdr's: tab.new starts the program as
 // Herdr starts any agent (a login shell that stays when the program ends).
-// `column` asks for a column of the shown tab under a scrolling layout
+// Under a scrolling layout every tab is a column of the strip
 // (src/window/columns.rs); under any other layout it is a tab as always.
 // Until 15 December 2026 a choice opened three panes, the program between two
 // of drift's rain: an experiment of 24 November 2026, removed (M121-S15).
@@ -55,7 +55,7 @@ export function schedaDi(comando, piattaforma = "macos") {
  * A remote space gets a plain terminal: the profiles are this computer's.
  */
 export function argomentiScheda(s, h = {}) {
-  const tab = { column: true };
+  const tab = {};
   if (h.space) tab.space = h.space;
   if (s?.argv && !h.remoto) { tab.name = s.nome; tab.argv = s.argv; }
   return tab;

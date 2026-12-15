@@ -127,8 +127,7 @@ export function vociMenu(m, elenco = []) {
   ];
   const agenti = (Array.isArray(elenco) ? elenco : []).filter((x) => x && x.id && x.id !== "terminale" && typeof x.nome === "string");
   return [
-    // column: under a scrolling layout the terminal joins the shown tab as a column.
-    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id, column: true }],
+    ["terminale", "Nuovo terminale", "tab.new", { space: m?.id }],
     ...(m?.remota ? [] : agenti).map((x) => [`agente-${x.id}`, `Nuova scheda ${x.nome}`, "scheda", { space: m?.id, scheda: x.id }]),
     "-",
     ["rinomina", "Rinomina", "space.rename", { id: m?.id }],

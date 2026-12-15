@@ -454,7 +454,7 @@ test("spazi: the menu of a space shows the picker as a row and every action in t
     "menu-copia", "menu-apri", "menu-worktree-nuovo", "menu-worktree-apri", "menu-worktree-togli", "menu-chiudi"]);
   assert.equal(ids(m).filter((i) => i.startsWith("icona-")).length, 0, "the picker is closed until its row is clicked");
   cerca(m, "menu-terminale").click();
-  assert.deepEqual(finto.comandi.at(-1), ["tab.new", { space: "s1", column: true }]);
+  assert.deepEqual(finto.comandi.at(-1), ["tab.new", { space: "s1" }]);
   cerca(m, "menu-agente-agm").click();
   assert.deepEqual(finto.comandi.slice(-2), [["space.select", { id: "s1" }], ["pannelli.scheda-agm", {}]]);
   cerca(m, "menu-rinomina").click();

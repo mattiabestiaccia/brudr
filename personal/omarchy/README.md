@@ -96,7 +96,7 @@ hyprctl reload && hyprctl configerrors
 ## 4. Scorciatoie e terminale nuovo
 
 - `personal/pannelli/keys.linux.json` evita tutti gli accordi `Super` riservati a Hyprland e gli accordi `Alt+j/k` e `Alt+Shift+l` in conflitto con LazyVim e Omarchy.
-- **Terminale nuovo**: menu **+** (`nuova-scheda`) oppure `Ctrl+Shift+T` / `Ctrl+Alt+C` aprono un terminale solo, vuoto o con il profilo scelto; sotto il layout a scorrimento è una colonna della scheda mostrata. La scheda a tre pannelli con la pioggia di `drift` è stata tolta il 15 dicembre 2026.
+- **Terminale nuovo**: menu **+** (`nuova-scheda`) oppure `Ctrl+Shift+T` / `Ctrl+Alt+C` aprono un terminale solo, vuoto o con il profilo scelto; sotto il layout a scorrimento ogni scheda è una colonna della striscia. La scheda a tre pannelli con la pioggia di `drift` è stata tolta il 15 dicembre 2026.
 - **Cambio layout**: `Ctrl+Shift+L` (`brudr pannelli`, `brudr verticale` e gli altri layout installati).
 - **Ridimensionamento rapido pane**: `Ctrl+Alt+=` (`60%`) e `Ctrl+Alt+0` (`75%`), oltre a `brudr do pane.resize '{"width":0.6}'`.
 - **Navigazione e scambio pane**: `Ctrl+Alt+h/j/k/l` (o frecce) e `Ctrl+Alt+Shift+h/j/k/l`.

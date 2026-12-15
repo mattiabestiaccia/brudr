@@ -2,8 +2,7 @@
 //
 // Usage: node --test personal/pannelli/test_schede.mjs
 //
-// A choice is one tab.new: the program through Herdr's agent launch, and `column`
-// so a scrolling layout shows it as a column of the shown tab.
+// A choice is one tab.new, with the program through Herdr's agent launch.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SCHEDE, SCHEDE_LINUX, schedePer, schedaDi, argomentiScheda, apriScheda } from "./mods/pannelli/schede.js";
@@ -17,14 +16,14 @@ for (const s of [...SCHEDE, ...SCHEDE_LINUX]) {
   test(`${s.id}: one tab.new, ${s.nome} and nothing beside it`, () => {
     const b = finto();
     apriScheda(s, { run: b.run, space: "sp1" });
-    const atteso = s.argv ? { column: true, space: "sp1", name: s.nome, argv: s.argv } : { column: true, space: "sp1" };
+    const atteso = s.argv ? { space: "sp1", name: s.nome, argv: s.argv } : { space: "sp1" };
     assert.deepEqual(b.chiamate, [["tab.new", atteso]]);
   });
 }
 
 test("with no space open the choice names none", () => {
-  assert.deepEqual(argomentiScheda(SCHEDE[0]), { column: true });
-  assert.deepEqual(argomentiScheda(SCHEDE[1], {}), { column: true, name: "CCB", argv: ["ccb"] });
+  assert.deepEqual(argomentiScheda(SCHEDE[0]), {});
+  assert.deepEqual(argomentiScheda(SCHEDE[1], {}), { name: "CCB", argv: ["ccb"] });
 });
 
 test("the menu's choices: Terminal and the five profiles, no OpenCode or Cursor", () => {
@@ -46,7 +45,7 @@ test("a remote space gets a plain terminal: the profiles are this computer's", (
   for (const s of [SCHEDE[0], SCHEDE[1], SCHEDE_LINUX[1]]) {
     const b = finto();
     apriScheda(s, { run: b.run, space: "sp1", remoto: true });
-    assert.deepEqual(b.chiamate, [["tab.new", { column: true, space: "sp1" }]]);
+    assert.deepEqual(b.chiamate, [["tab.new", { space: "sp1" }]]);
   }
 });
 

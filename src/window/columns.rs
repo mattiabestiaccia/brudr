@@ -1,24 +1,31 @@
-//! Personal brudr: the scrolling arrangement of the shown tab.
+//! Personal brudr: the scrolling strip.
 //!
-//! A layout's tab block with `"columns"` draws the tab's top-level panes as
-//! columns of a fixed share of the tab area, side by side in a strip that
-//! scrolls sideways and follows the focused pane. One column alone sits in the
-//! middle. The tab's tree is unchanged, so the same tab under a layout without
-//! `"columns"` tiles as before. Weights of the top-level panes are not read
-//! here: a column's width is the layout's share, or the wide share for the
-//! column `pane.resize {width}` widened.
+//! A layout's tab block with `"columns"` shows a strip instead of one tab: every
+//! tab of every space and machine is a column of a fixed share of the tab area,
+//! side by side, and the strip scrolls sideways and follows the focused tab. One
+//! column alone sits in the middle. A tab is meant to hold one terminal; one
+//! split downwards stacks its panes inside its column. The model is unchanged:
+//! tabs stay in their spaces, the strip is only the order they are drawn in, so
+//! the same tabs under a layout without `"columns"` show one at a time as before.
+//! A column's width is the layout's share, or the wide share for the column
+//! `pane.resize {width}` widened.
 
 use super::*;
 use crate::layout::TabColumns;
 
-/// Where each tab's strip is scrolled to, and what it followed last.
+/// The one strip there is, until there are more (its key in `State`).
+pub(super) const STRIP: &str = "strip";
+
+/// Each strip: its tabs in order, where it is scrolled to, what it followed last.
 #[derive(Default)]
 pub(super) struct State {
-    tabs: HashMap<String, Strip>,
+    strips: HashMap<String, Strip>,
 }
 
 #[derive(Default)]
 struct Strip {
+    /// The tabs of the strip, left to right.
+    order: Vec<String>,
     offset: f32,
     focus: Option<String>,
     columns: usize,
@@ -45,10 +52,31 @@ const COAST_MAX: f32 = 8000.0;
 const COAST_STALE: Duration = Duration::from_millis(100);
 
 impl State {
+    /// Brings the strip's order up to the tabs there are (`live`, as the
+    /// sidebar lists them): gone ones leave, and a new one goes right after
+    /// the tab the strip followed last, or at the end when there is none.
+    fn arrange(&mut self, strip: &str, live: &[&str]) {
+        let strip = self.strips.entry(strip.to_owned()).or_default();
+        strip.order.retain(|id| live.contains(&id.as_str()));
+        let mut at = strip.focus.as_ref().and_then(|f| strip.order.iter().position(|id| id == f)).map(|i| i + 1);
+        for id in live {
+            if strip.order.iter().any(|o| o == id) {
+                continue;
+            }
+            let i = at.unwrap_or(strip.order.len()).min(strip.order.len());
+            strip.order.insert(i, (*id).to_owned());
+            at = at.map(|_| i + 1);
+        }
+    }
+
+    fn order(&self, strip: &str) -> &[String] {
+        self.strips.get(strip).map_or(&[], |s| s.order.as_slice())
+    }
+
     /// The strip's offset, after bringing the focused column into view when the
     /// focus, the number of columns or the area changed since the last frame.
     fn follow(&mut self, tab: &str, focus: Option<(usize, &str)>, widths: &[f32], gap: f32, viewport: f32) -> f32 {
-        let strip = self.tabs.entry(tab.to_owned()).or_default();
+        let strip = self.strips.entry(tab.to_owned()).or_default();
         let focus_id = focus.map(|(_, id)| id);
         let changed = strip.focus.as_deref() != focus_id || strip.columns != widths.len() || strip.viewport != viewport;
         if changed && let Some((i, _)) = focus {
@@ -67,7 +95,7 @@ impl State {
     /// Scrolls a tab's strip by hand; the next frame clamps it. The hand's speed
     /// is kept for the coast, and a coast under way stops.
     fn nudge(&mut self, tab: &str, by: f32, now: Instant) {
-        let Some(strip) = self.tabs.get_mut(tab) else { return };
+        let Some(strip) = self.strips.get_mut(tab) else { return };
         strip.offset += by;
         strip.coasting = false;
         let dt = strip.moved.map(|t| now.duration_since(t).as_secs_f32()).filter(|dt| *dt < COAST_STALE.as_secs_f32());
@@ -82,7 +110,7 @@ impl State {
     /// The fingers left: the coast to run (`coast` takes it), or None when the
     /// strip was still or slow.
     fn release(&mut self, tab: &str, now: Instant) -> Option<u64> {
-        let strip = self.tabs.get_mut(tab)?;
+        let strip = self.strips.get_mut(tab)?;
         let fresh = strip.moved.is_some_and(|t| now.duration_since(t) < COAST_STALE);
         if !fresh || strip.velocity.abs() < COAST_START {
             strip.velocity = 0.0;
@@ -97,7 +125,7 @@ impl State {
     /// One step of coast `id`: false when it is over (slow, at an end of the
     /// strip, or a hand or the focus took the strip since).
     fn coast(&mut self, tab: &str, id: u64, now: Instant) -> bool {
-        let Some(strip) = self.tabs.get_mut(tab) else { return false };
+        let Some(strip) = self.strips.get_mut(tab) else { return false };
         if !strip.coasting || strip.coast != id {
             return false;
         }
@@ -111,12 +139,12 @@ impl State {
     }
 
     fn wide(&self, tab: &str) -> Option<(&str, f32)> {
-        self.tabs.get(tab).and_then(|s| s.wide.as_ref()).map(|(id, share)| (id.as_str(), *share))
+        self.strips.get(tab).and_then(|s| s.wide.as_ref()).map(|(id, share)| (id.as_str(), *share))
     }
 
     /// Widens a column to `share` of the area; the same call again puts it back.
     pub(super) fn toggle_wide(&mut self, tab: &str, column: &str, share: f32) {
-        let strip = self.tabs.entry(tab.to_owned()).or_default();
+        let strip = self.strips.entry(tab.to_owned()).or_default();
         strip.wide = match &strip.wide {
             Some((id, s)) if id == column && *s == share => None,
             _ => Some((column.to_owned(), share)),
@@ -152,22 +180,15 @@ fn width(share: f32, viewport: f32, gap: f32) -> f32 {
     (share.clamp(0.1, 1.0) * (viewport + gap) - gap).max(1.0)
 }
 
-/// The tab's columns (the visible children of its root row) and their widths.
-fn columns<'a>(root: &'a Node, spec: &TabColumns, wide: Option<(&str, f32)>, viewport: f32, gap: f32) -> (Vec<&'a Node>, Vec<f32>) {
-    let nodes: Vec<&Node> = root.children().iter().filter(|n| !n.hidden).collect();
-    let widths = nodes
+/// The widths of the strip's columns, one for each tab of `order`.
+fn widths(order: &[String], spec: &TabColumns, wide: Option<(&str, f32)>, viewport: f32, gap: f32) -> Vec<f32> {
+    order
         .iter()
-        .map(|n| match wide {
-            Some((id, share)) if id == n.id => width(share, viewport, gap),
+        .map(|id| match wide {
+            Some((w, share)) if w == id => width(share, viewport, gap),
             _ => width(spec.width, viewport, gap),
         })
-        .collect();
-    (nodes, widths)
-}
-
-/// The top-level child of `root` that is or holds `id`.
-pub(super) fn column_of<'a>(root: &'a Node, id: &str) -> Option<&'a Node> {
-    root.children().iter().find(|n| n.id == id || n.find(id).is_some())
+        .collect()
 }
 
 /// The space before the first column: a strip narrower than the area is centered.
@@ -184,62 +205,58 @@ impl AppWindow {
         })
     }
 
-    /// The column that is or holds `target`, and its bounds in a strip that starts
-    /// at `area`'s origin (the strip's scroll offset is left out: sizes and
-    /// neighbors don't depend on it). None when `shown` isn't a strip of columns.
-    pub(super) fn column_bounds<'a>(&self, tab: &str, shown: &'a Node, target: &str, area: Bounds<Pixels>, frame: Option<&PaneFrame>, zoom: f32) -> Option<(&'a Node, Bounds<Pixels>)> {
-        let (_, spec) = self.tab_columns()?;
-        if shown.is_pane() {
-            return None;
+    /// The tabs of the strip, left to right, when the shown layout scrolls.
+    pub(super) fn strip_tabs(&self) -> Vec<&Tab> {
+        if self.tab_columns().is_none() {
+            return Vec::new();
         }
-        let viewport = f32::from(area.size.width);
-        let gap = pane_size::gap(shown, frame) * zoom;
         let state = self.columns.borrow();
-        let (nodes, widths) = columns(shown, &spec, state.wide(tab), viewport, gap);
-        let i = nodes.iter().position(|n| n.id == target || n.find(target).is_some())?;
-        let (start, _) = span(&widths, gap, i);
-        let origin = area.origin + point(px(lead(&widths, gap, viewport) + start), px(0.0));
-        Some((nodes[i], Bounds::new(origin, gpui::size(px(widths[i]), area.size.height))))
+        state.order(STRIP).iter().filter_map(|id| self.model.tab(id)).collect()
     }
 
-    /// Whether a new terminal asked for `space` (none: the active one) can be a
-    /// column: the shown layout scrolls, and the space is the one on screen with
-    /// a pane to stand beside.
-    pub(super) fn new_tab_is_a_column(&self, space: Option<&str>) -> bool {
-        let active = self.model.active_space().map(|s| s.id.as_str());
-        self.tab_columns().is_some() && active.is_some() && space.is_none_or(|s| Some(s) == active) && self.model.focused_pane().is_some()
+    /// The bounds of `tab`'s column in a strip that starts at `area`'s origin
+    /// (the strip's scroll offset is left out: sizes and neighbors don't depend
+    /// on it), with the tree to measure in them. A tab the strip doesn't hold
+    /// yet is measured as a column of the layout's width. None when the shown
+    /// layout doesn't scroll.
+    pub(super) fn column_bounds<'a>(&self, tab: &str, shown: &'a Node, area: Bounds<Pixels>, frame: Option<&PaneFrame>, zoom: f32) -> Option<(&'a Node, Bounds<Pixels>)> {
+        let (_, spec) = self.tab_columns()?;
+        let viewport = f32::from(area.size.width);
+        let gap = frame.and_then(|f| f.gap).unwrap_or(0.0) * zoom;
+        let state = self.columns.borrow();
+        let order = state.order(STRIP);
+        let widths = widths(order, &spec, state.wide(STRIP), viewport, gap);
+        let Some(i) = order.iter().position(|id| id == tab) else {
+            return Some((shown, Bounds::new(area.origin, gpui::size(px(width(spec.width, viewport, gap)), area.size.height))));
+        };
+        let (start, _) = span(&widths, gap, i);
+        let origin = area.origin + point(px(lead(&widths, gap, viewport) + start), px(0.0));
+        Some((shown, Bounds::new(origin, gpui::size(px(widths[i]), area.size.height))))
     }
 
     /// `pane.resize {width}` under a scrolling layout: the pane's column takes that
     /// share of the area, and the same call again puts it back. False when the
-    /// shown layout doesn't scroll or the pane isn't in the shown tab.
+    /// shown layout doesn't scroll or there is no such pane.
     pub(super) fn widen_column(&mut self, pane: &str, share: f32) -> bool {
         if self.tab_columns().is_none() {
             return false;
         }
-        let Some(tab) = self.model.active_tab() else { return false };
-        let Some(column) = column_of(&tab.root, pane) else { return false };
-        self.columns.borrow_mut().toggle_wide(&tab.id, &column.id, share);
+        let Some(tab) = self.model.tab_of(pane) else { return false };
+        self.columns.borrow_mut().toggle_wide(STRIP, &tab.id, share);
         true
     }
 
-    /// The shown tab as a strip of columns in the tab block `context`.
-    #[allow(clippy::too_many_arguments)]
+    /// The strip in the tab block `context`: every tab as a column.
     pub(super) fn render_columns(
         &self,
         context: &Node,
-        tab: &Tab,
+        pane: Option<&PaneFrame>,
         spec: &TabColumns,
         focused: &HashSet<String>,
-        frame: Option<pane_size::TabFrame<'_>>,
         scope: corners::Scope<'_>,
         rendered_dividers: &mut HashSet<(String, usize)>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let root = tab.shown();
-        if root.is_pane() {
-            return None;
-        }
         let zoom = settings::zoom();
         let (_, x) = pane_size::padding(context);
         // The area the block was last drawn with; before its first frame, tile.
@@ -247,17 +264,19 @@ impl AppWindow {
         if viewport <= 1.0 {
             return None;
         }
-        let gap = pane_size::gap(root, frame.map(|f| f.style)) * zoom;
-        let (nodes, widths, offset) = {
+        let style = self.pane_style();
+        let gap = style.and_then(|f| f.gap).unwrap_or(0.0) * zoom;
+        // As the sidebar lists them; a tab put away is not on the strip.
+        let live: Vec<&str> = self.model.tabs().filter(|t| t.settled.is_none()).map(|t| t.id.as_str()).collect();
+        let active = self.model.active_tab().map(|t| t.id.as_str());
+        let (order, widths, offset) = {
             let mut state = self.columns.borrow_mut();
-            let (nodes, widths) = columns(root, spec, state.wide(&tab.id), viewport, gap);
-            let focus = tab.focused_pane().and_then(|p| nodes.iter().position(|n| n.id == p || n.find(&p).is_some()));
-            let focus = focus.map(|i| {
-                let node: &Node = nodes[i];
-                (i, node.id.as_str())
-            });
-            let offset = state.follow(&tab.id, focus, &widths, gap, viewport);
-            (nodes, widths, offset)
+            state.arrange(STRIP, &live);
+            let order = state.order(STRIP).to_vec();
+            let widths = widths(&order, spec, state.wide(STRIP), viewport, gap);
+            let focus = active.and_then(|a| order.iter().position(|id| id == a)).map(|i| (i, order[i].as_str()));
+            let offset = state.follow(STRIP, focus, &widths, gap, viewport);
+            (order, widths, offset)
         };
         let left = lead(&widths, gap, viewport) - offset;
         let mut strip = div()
@@ -269,11 +288,22 @@ impl AppWindow {
             .flex()
             .flex_row()
             .gap(px(gap));
-        for (node, width) in nodes.iter().zip(&widths) {
+        for (i, (id, width)) in order.iter().zip(&widths).enumerate() {
             let slot = div().relative().flex().flex_none().w(px(*width)).h_full().min_h_0();
-            strip = strip.child(slot.child(self.render_node(node, focused, frame, scope, rendered_dividers, None, cx)));
+            // A column far off screen is an empty place: its terminals aren't drawn.
+            let (start, end) = span(&widths, gap, i);
+            let near = end > offset - viewport && start < offset + 2.0 * viewport;
+            let Some(tab) = self.model.tab(id).filter(|_| near) else {
+                strip = strip.child(slot);
+                continue;
+            };
+            let frame = style.and_then(|style| pane_size::TabFrame::for_tab(style, tab));
+            let tab_scope = match (pane, style) {
+                (Some(pane), Some(style)) if std::ptr::eq(pane, style) => scope.for_tab(context, &tab.root, style),
+                _ => scope,
+            };
+            strip = strip.child(slot.child(self.render_node(tab.shown(), focused, frame, tab_scope, rendered_dividers, None, cx)));
         }
-        let id = tab.id.clone();
         Some(
             div()
                 .id("tab-columns")
@@ -286,14 +316,13 @@ impl AppWindow {
                     let now = Instant::now();
                     if event.touch_phase == TouchPhase::Ended {
                         // The fingers left: the strip coasts on at the swipe's speed.
-                        let Some(coast) = this.columns.borrow_mut().release(&id, now) else { return };
-                        let tab = id.clone();
+                        let Some(coast) = this.columns.borrow_mut().release(STRIP, now) else { return };
                         cx.spawn(async move |this, cx| {
                             loop {
                                 cx.background_executor().timer(Duration::from_millis(8)).await;
                                 let moving = this.update(cx, |this, cx| {
                                     cx.notify();
-                                    this.columns.borrow_mut().coast(&tab, coast, Instant::now())
+                                    this.columns.borrow_mut().coast(STRIP, coast, Instant::now())
                                 });
                                 if !moving.unwrap_or(false) {
                                     return;
@@ -307,7 +336,7 @@ impl AppWindow {
                         return;
                     }
                     let dx = f32::from(event.delta.pixel_delta(window.line_height()).x);
-                    this.columns.borrow_mut().nudge(&id, -dx, now);
+                    this.columns.borrow_mut().nudge(STRIP, -dx, now);
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -319,12 +348,12 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, columns, lead, reveal, span, total, width};
-    use crate::layout::{Axis, Content, Node, TabColumns};
+    use super::{State, lead, reveal, span, total, width, widths};
+    use crate::layout::TabColumns;
     use std::time::{Duration, Instant};
 
-    fn pane(id: &str) -> Node {
-        Node::block(id, Content::Terminal { terminal: format!("t-{id}") })
+    fn ids(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
     }
 
     const HALF: TabColumns = TabColumns { width: 0.5 };
@@ -339,21 +368,33 @@ mod tests {
 
     #[test]
     fn one_column_is_half_the_area_in_the_middle() {
-        let root = Node::container("tab", Axis::Row, vec![pane("a")]);
-        let (nodes, widths) = columns(&root, &HALF, None, 1000.0, 0.0);
-        assert_eq!((nodes.len(), widths.clone()), (1, vec![500.0]));
+        let widths = widths(&ids(&["a"]), &HALF, None, 1000.0, 0.0);
+        assert_eq!(widths, [500.0]);
         assert_eq!(lead(&widths, 0.0, 1000.0), 250.0);
     }
 
     #[test]
-    fn weights_from_tiling_are_not_read_and_the_widened_column_takes_its_share() {
-        let mut root = Node::container("tab", Axis::Row, vec![pane("a")]);
-        root.split("a", Axis::Row, pane("b"), "s1".into());
-        root.split("b", Axis::Row, pane("c"), "s2".into());
-        let (nodes, widths) = columns(&root, &HALF, Some(("b", 0.6)), 1000.0, 0.0);
-        assert_eq!(nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    fn every_tab_is_a_column_and_the_widened_one_takes_its_share() {
+        let widths = widths(&ids(&["a", "b", "c"]), &HALF, Some(("b", 0.6)), 1000.0, 0.0);
         assert_eq!(widths, [500.0, 600.0, 500.0]);
         assert_eq!(span(&widths, 0.0, 2), (1100.0, 1600.0));
+    }
+
+    #[test]
+    fn the_strip_starts_in_the_sidebars_order_and_a_new_tab_goes_right_of_the_followed_one() {
+        let mut state = State::default();
+        state.arrange("tab", &["a", "b", "c"]);
+        assert_eq!(state.order("tab"), ids(&["a", "b", "c"]));
+        // The strip follows b; d and e are new, wherever the sidebar lists them.
+        state.follow("tab", Some((1, "b")), &[500.0; 3], 0.0, 1000.0);
+        state.arrange("tab", &["d", "a", "b", "c", "e"]);
+        assert_eq!(state.order("tab"), ids(&["a", "b", "d", "e", "c"]));
+        // A closed tab leaves; the others keep their places.
+        state.arrange("tab", &["d", "a", "c", "e"]);
+        assert_eq!(state.order("tab"), ids(&["a", "d", "e", "c"]));
+        // Nothing followed (its tab is gone): a new one goes last.
+        state.arrange("tab", &["a", "c", "d", "e", "f"]);
+        assert_eq!(state.order("tab"), ids(&["a", "d", "e", "c", "f"]));
     }
 
     #[test]
@@ -390,7 +431,7 @@ mod tests {
     }
 
     fn offset(state: &State) -> f32 {
-        state.tabs["tab"].offset
+        state.strips["tab"].offset
     }
 
     #[test]

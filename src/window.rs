@@ -3197,6 +3197,19 @@ impl AppWindow {
         address.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(space))
     }
 
+    /// A split; under a scrolling layout a split to the right is a new tab in
+    /// the pane's space and folder, so the strip gets a column and the tab
+    /// keeps its one terminal (personal brudr, window/columns.rs).
+    fn prepare_beside(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>, folder: Option<String>, window: &Window) -> Result<TerminalLaunch, String> {
+        if axis != Axis::Row || self.tab_columns().is_none() {
+            return self.prepare_split(pane, axis, argv, folder, window);
+        }
+        let target = pane.or_else(|| self.model.focused_pane()).ok_or("no pane to split")?;
+        let space = self.model.space_of(&target).map(|s| s.id.clone()).ok_or_else(|| format!("no pane {target:?}"))?;
+        let folder = folder.or_else(|| self.model.address_of(&target).and_then(|a| self.cwds.get(&a).cloned()));
+        self.prepare_tab(Some(space), "", folder, argv, None, true, window)
+    }
+
     fn prepare_split(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>, folder: Option<String>, window: &Window) -> Result<TerminalLaunch, String> {
         let target = pane.or_else(|| self.model.focused_pane()).ok_or("no pane to split")?;
         let (Some(p), Some(c)) = (self.model.space_of(&target), self.model.tab_of(&target)) else { return Err(format!("no pane {target:?}")) };
@@ -3612,26 +3625,20 @@ impl AppWindow {
                 let (title, folder, argv, task) = tab_args();
                 let focus = Self::focus(args).ok_or("tab.new focus is true or false")?;
                 // A person's new tab with no space open starts one.
-                // Personal brudr: `"column": true` asks for a column of the shown tab
-                // when the layout scrolls; anywhere else it is a tab as always.
-                let column = args.get("column").and_then(Value::as_bool).unwrap_or(false)
-                    && focus && task.is_none() && self.new_tab_is_a_column(Self::arg(args, "space"));
                 if person && args.get("space").is_none() && self.model.active_space().is_none() {
                     self.prepare_space("", folder, Some(title), argv, task, None, focus, window)
-                } else if column {
-                    self.prepare_split(None, Axis::Row, argv, folder, window)?
                 } else {
                     self.prepare_tab(Self::owned(args, "space"), title, folder, argv, task, focus, window)?
                 }
             }
             "pane.split" if Self::arg(args, "mod").is_none() => {
-                self.prepare_split(Self::owned(args, "pane"), Self::split_axis(args)?, Self::argv(args), None, window)?
+                self.prepare_beside(Self::owned(args, "pane"), Self::split_axis(args)?, Self::argv(args), None, window)?
             }
             "terminal.open" => {
                 let folder = Self::owned(args, "folder");
                 let argv = Self::argv(args);
                 match Self::arg(args, "place").unwrap_or("tab") {
-                    "right" => self.prepare_split(None, Axis::Row, argv, folder, window)?,
+                    "right" => self.prepare_beside(None, Axis::Row, argv, folder, window)?,
                     "down" => self.prepare_split(None, Axis::Column, argv, folder, window)?,
                     _ => {
                         let title = Self::arg(args, "name")
@@ -5496,7 +5503,8 @@ impl AppWindow {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => scope.for_tab(n, &tab.root, style),
                             _ => scope,
                         };
-                        match columns.as_ref().and_then(|spec| self.render_columns(n, tab, spec, focused, frame, tab_scope, rendered_dividers, cx)) {
+                        // Personal brudr: a scrolling layout shows every tab, as a strip of columns.
+                        match columns.as_ref().and_then(|spec| self.render_columns(n, pane.as_ref(), spec, focused, scope, rendered_dividers, cx)) {
                             Some(strip) => strip,
                             None => self.render_node(tab.shown(), focused, frame, tab_scope, rendered_dividers, None, cx),
                         }
@@ -6563,8 +6571,7 @@ impl Render for AppWindow {
             self.sync_terminal_padding(cx);
         }
         let focused = self.focused_path(window, cx);
-        self.model.columns = self.tab_columns().is_some();
-        crate::terminal::STRIP_SCROLLS.store(self.model.columns, std::sync::atomic::Ordering::Relaxed);
+        crate::terminal::STRIP_SCROLLS.store(self.tab_columns().is_some(), std::sync::atomic::Ordering::Relaxed);
         let mut rendered_dividers = HashSet::new();
         let background = c("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);
