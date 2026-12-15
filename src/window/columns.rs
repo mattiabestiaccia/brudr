@@ -256,19 +256,28 @@ impl State {
         Some(beside)
     }
 
-    /// Moves a tab `by` places along its strip (negative: to the left), as far
-    /// as the strip goes. False when the tab is in no strip or doesn't move.
-    pub(super) fn shift(&mut self, tab: &str, by: i64) -> bool {
+    /// Moves a tab `by` columns along its strip (negative: to the left), as
+    /// far as the strip goes. Only the tabs that have a column count (`live`):
+    /// the kept place of a tab not loaded yet is stepped over. False when the
+    /// tab is in no strip or doesn't move.
+    pub(super) fn shift(&mut self, tab: &str, by: i64, live: &dyn Fn(&str) -> bool) -> bool {
         let Some(id) = self.strip_of(tab).map(str::to_owned) else { return false };
         let Some(strip) = self.strips.get_mut(&id) else { return false };
-        let Some(i) = strip.order.iter().position(|t| t == tab) else { return false };
-        let to = (i as i64 + by).clamp(0, strip.order.len() as i64 - 1) as usize;
-        if to == i {
-            return false;
+        let Some(mut i) = strip.order.iter().position(|t| t == tab) else { return false };
+        let mut moved = false;
+        for _ in 0..by.unsigned_abs() {
+            let next = if by < 0 {
+                strip.order[..i].iter().rposition(|t| live(t))
+            } else {
+                strip.order[i + 1..].iter().position(|t| live(t)).map(|n| i + 1 + n)
+            };
+            let Some(to) = next else { break };
+            let t = strip.order.remove(i);
+            strip.order.insert(to, t);
+            i = to;
+            moved = true;
         }
-        let t = strip.order.remove(i);
-        strip.order.insert(to, t);
-        true
+        moved
     }
 
     /// Moves a tab to the end of a strip, from another strip or from hiding.
@@ -521,7 +530,8 @@ impl AppWindow {
             "strip.shift" => {
                 let tab = args.get("tab").and_then(Value::as_str).map(str::to_owned).or_else(|| active.clone()).ok_or("no tab")?;
                 let by = args.get("by").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())).ok_or("strip.shift needs by")?;
-                self.columns.borrow_mut().shift(&tab, by);
+                let live = |id: &str| self.model.tab(id).is_some_and(|t| t.settled.is_none());
+                self.columns.borrow_mut().shift(&tab, by, &live);
                 return Ok(());
             }
             "strip.move" => {
@@ -563,8 +573,8 @@ impl AppWindow {
         let strip = state.current();
         let order: Vec<String> = state.order(strip).iter().filter(|id| self.model.tab(id).is_some_and(|t| t.settled.is_none())).cloned().collect();
         let widths = widths(&order, &spec, state.wide(strip), viewport, gap);
-        // The strip's map takes a row under the columns.
-        let height = (area.size.height - px(MAP * zoom)).max(px(0.0));
+        // The columns run `drop` past the area; the strip's map is drawn over their foot.
+        let height = area.size.height + px(spec.drop * zoom);
         let Some(i) = order.iter().position(|id| id == tab) else {
             return Some((shown, Bounds::new(area.origin, gpui::size(px(width(spec.width, viewport, gap)), height))));
         };
@@ -646,7 +656,7 @@ impl AppWindow {
         let mut strip = div()
             .absolute()
             .top_0()
-            .bottom(px(MAP * zoom))
+            .bottom(px(-spec.drop * zoom))
             .left(px(left))
             .w(px(total(&widths, gap)))
             .flex()
@@ -722,7 +732,7 @@ mod tests {
         ids.iter().map(|id| (*id).to_owned()).collect()
     }
 
-    const HALF: TabColumns = TabColumns { width: 0.5 };
+    const HALF: TabColumns = TabColumns { width: 0.5, drop: 0.0 };
 
     #[test]
     fn two_halves_and_their_gap_fill_the_area() {
@@ -943,10 +953,17 @@ mod tests {
     fn a_tab_shifts_along_its_strip_as_far_as_it_goes() {
         let mut s = State::load(None);
         s.arrange(&["a", "b", "c"], Some("a"));
-        assert!(s.shift("a", 1));
+        let all = |_: &str| true;
+        assert!(s.shift("a", 1, &all));
         assert_eq!(s.order(s.current()), ["b", "a", "c"]);
-        assert!(s.shift("a", 5));
+        assert!(s.shift("a", 5, &all));
         assert_eq!(s.order(s.current()), ["b", "c", "a"]);
-        assert!(!s.shift("a", 1) && !s.shift("b", -1) && !s.shift("x", 1));
+        assert!(!s.shift("a", 1, &all) && !s.shift("b", -1, &all) && !s.shift("x", 1, &all));
+        // The kept place of a tab with no column is stepped over, not swapped with.
+        let shown = |t: &str| t != "c";
+        assert!(s.shift("a", -1, &shown));
+        assert_eq!(s.order(s.current()), ["a", "b", "c"]);
+        assert!(s.shift("a", 1, &shown) && !s.shift("a", 1, &shown));
+        assert_eq!(s.order(s.current()), ["b", "a", "c"]);
     }
 }

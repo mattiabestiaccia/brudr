@@ -5379,7 +5379,8 @@ impl AppWindow {
             // The row has no listeners, so no hitbox: beside the header the terminal takes the clicks.
             let row = div().absolute().left_0().right_0().flex().justify_center()
                 .child(div().flex_none().w(settings::z(h.width.unwrap_or(120.))).child(head));
-            return finish(el.child(body).child(if h.bottom() { row.bottom_0() } else { row.top_0() }));
+            let (offset, sink) = (settings::z(h.offset.unwrap_or(0.)), div().flex_none().h(settings::z(h.sink.unwrap_or(0.))));
+            return finish(if h.bottom() { el.child(body).child(sink).child(row.bottom(offset)) } else { el.child(sink).child(body).child(row.top(offset)) });
         }
         finish(if h.bottom() { el.child(body).child(head) } else { el.child(head).child(body) })
     }

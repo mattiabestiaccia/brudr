@@ -55,10 +55,15 @@ import sys
 TITOLO = "brudr pannelli"
 TITOLO_SCORRIMENTO = "brudr scorrimento"
 # A column is half the tab area: two fill it, one alone sits in the middle.
-COLONNE = {"width": 0.5}
+# The columns run 14 px past the block's bottom edge (M121, 15 December 2026): no bottom border, they
+# come up from below.
+COLONNE = {"width": 0.5, "drop": 14}
 # Its pane header (M121-S54, 15 December 2026): no bar, the mod linguetta's small tab over the
 # pane's bottom edge, which takes no room from the terminal.
-LINGUETTA = {"content": {"mod": "linguetta"}, "height": 22, "width": 140, "position": "bottom", "reveal": "over"}
+LINGUETTA = {"content": {"mod": "linguetta"}, "height": 22, "width": 140, "position": "bottom", "reveal": "over",
+             # 28 px kept empty under the terminal: the 14 cut off and the 14 of the strip's map.
+             # The tab floats 3 px above the block's edge, half its height lower than at first.
+             "sink": 28, "offset": 17}
 # A cap nobody reaches: the panel is 368 px until Revisioni widens it by weight, and then it takes
 # 3/4 of the row up to the window's edge, however wide the window.
 PANNELLO_MAX = 4000

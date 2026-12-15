@@ -479,9 +479,9 @@ class Layout(unittest.TestCase):
 
         schede = [n for n in blocchi(con) if (n.get("content") or {}).get("tab")]
         self.assertEqual(len(schede), 1)
-        self.assertEqual(schede[0]["content"].pop("columns"), {"width": 0.5})
+        self.assertEqual(schede[0]["content"].pop("columns"), {"width": 0.5, "drop": 14})
         self.assertEqual(schede[0]["content"]["pane"].pop("header"),
-                         {"content": {"mod": "linguetta"}, "height": 22, "width": 140, "position": "bottom", "reveal": "over"})
+                         {"content": {"mod": "linguetta"}, "height": 22, "width": 140, "position": "bottom", "reveal": "over", "sink": 28, "offset": 17})
         [t] = [n for n in blocchi(senza) if (n.get("content") or {}).get("tab")]
         t["content"]["pane"].pop("header")
         self.assertEqual(con.pop("title"), "brudr scorrimento")

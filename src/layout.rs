@@ -319,6 +319,13 @@ pub struct Header {
     /// Width in px of an `over` header (default 120).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f32>,
+    /// An `over` header's distance in px from the pane's edge (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f32>,
+    /// Px the pane keeps empty between its terminal and that edge, under an `over`
+    /// header (default 0): for panes whose edge is cut off or covered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sink: Option<f32>,
     /// Height in px (default 30).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f32>,
@@ -355,6 +362,14 @@ pub struct TabColumns {
     /// A column's width as a share of the tab area (0.1 to 1; default a half).
     #[serde(default = "half")]
     pub width: f32,
+    /// How far (px) the columns run past the block's bottom edge, which cuts them:
+    /// they seem to come up from below. The strip's map is drawn over them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub drop: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 fn half() -> f32 {

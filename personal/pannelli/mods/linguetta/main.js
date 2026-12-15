@@ -2,7 +2,7 @@
 // (12 December 2026, vibe brudr-layout-rivalutare; built 15 December 2026, M121-S54):
 //   { "pane": { "header": { "content": { "mod": "linguetta" }, "reveal": "over", "width": 120,
 //                           "position": "bottom" } } }
-// No bar: a small opaque tab stuck to the pane's bottom edge, with the program's icon and a dot for
+// No bar: a small opaque rounded tab floating near the pane's bottom, centered, with the program's icon and a dot for
 // the agent's status. Hovering it opens, above, a card with what brudr knows of the pane (name,
 // status, machine, folder, branch) and the buttons the bar had (split, zoom, close).
 // Context, quota, permissions and model are not here yet: agents tell brudr only their status.
@@ -54,7 +54,7 @@ export default class Linguetta extends View {
       ? svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(t.working).spin(900)
       : div().size(6).flex_none().rounded(3).bg(colore);
     const linguetta = h_flex().id(`linguetta-${pane}`).flex_none().h(22).px(12).gap(8).items_center()
-      .rounded_t(7).bg(t.chrome).border(1).border_color(t.border).cursor_pointer()
+      .rounded(7).bg(t.chrome).border(1).border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane }))
       .child(icona(p.program, 13, st ? colore : t.muted))
@@ -77,11 +77,11 @@ export default class Linguetta extends View {
     const ordine = (strips()?.strips ?? []).find((s) => s.tabs.includes(p.tab))?.tabs ?? [];
     const posto = ordine.indexOf(p.tab);
     const freccia = (verso, by, etichetta, puo) => div().id(`linguetta-${verso}-${pane}`).flex_none().h(22).w(20).flex().items_center().justify_center()
-      .rounded_t(6).bg(t.chrome).border(1).border_color(t.border).text_color(puo ? t.muted : t.border)
+      .rounded(7).bg(t.chrome).border(1).border_color(t.border).text_color(puo ? t.muted : t.border)
       .when(puo, (el) => el.cursor_pointer().tooltip(etichetta).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); run("strip.shift", { tab: p.tab, by }); }))
       .child(svg(`mods/workspace-chrome/chevron-${verso}.svg`).size(12).flex_none());
-    return h_flex().id(`linguetta-fascia-${pane}`).size_full().gap(3).justify_center().items_end()
+    return h_flex().id(`linguetta-fascia-${pane}`).size_full().gap(4).justify_center().items_center()
       .child(freccia("left", -1, "Sposta la colonna a sinistra", posto > 0))
       .child(HoverCard.new(`linguetta-carta-${pane}`).anchor("bottom_left").open_delay(200).close_delay(300)
         .trigger(linguetta).content(scheda))
