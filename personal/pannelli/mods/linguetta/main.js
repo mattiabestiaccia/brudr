@@ -89,8 +89,8 @@ export default class Linguetta extends View {
     const posto = ordine.indexOf(p.tab);
     const freccia = (verso, by, nome, puo) => { const k = tasto(keys(), verso, window()?.platform); const etichetta = k ? `${nome} (${k})` : nome; return div().id(`linguetta-${verso}-${pane}`).flex_none().h(22).w(20).flex().items_center().justify_center()
       .rounded(7).bg(t.chrome).border(1).border_color(t.border).text_color(puo ? t.muted : t.border)
-      // At the strip's end the arrow is a ghost: no fill, a faint outline, so the limit is plain.
-      .when(!puo, (el) => el.bg(t.chrome + "40").border_color(t.border + "55").opacity(0.45))
+      // At the strip's end the arrow is a ghost: faded as a whole, so the limit is plain (a theme color may carry its own alpha: nothing is appended to it).
+      .when(!puo, (el) => el.opacity(0.3))
       .when(puo, (el) => el.cursor_pointer().tooltip(etichetta).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); run("strip.shift", { tab: p.tab, by }); }))
       .child(svg(`mods/workspace-chrome/chevron-${verso}.svg`).size(12).flex_none()); };
