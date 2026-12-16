@@ -1,0 +1,5 @@
+# Configurazione del gate no-mistakes per brudr.
+# Il revisore del gate puo' fare domande mentre rilegge: ogni domanda aperta ferma la corsa
+# finche' non riceve risposta. Decisione di Mattia del 16 dicembre 2026 (M161-S55, M161-S59, M161-S65).
+review:
+  conversation: true
